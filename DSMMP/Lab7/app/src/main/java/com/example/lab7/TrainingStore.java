@@ -78,8 +78,6 @@ final class TrainingStore {
         @Query("SELECT * FROM Exchange ORDER BY id DESC LIMIT :limit")
         LiveData<List<Exchange>> chat(int limit);
 
-        @Query("SELECT * FROM Exchange WHERE includedHistory=:includeHistory ORDER BY id DESC LIMIT 4")
-        List<Exchange> chatContext(boolean includeHistory);
     }
 
     @androidx.room.Database(entities = {Workout.class, Exercise.class, Exchange.class}, version = 1, exportSchema = false)

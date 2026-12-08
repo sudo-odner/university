@@ -28,7 +28,7 @@ public final class MainActivity extends Screen {
     private LinearLayout list;
     private EditText question;
     private LinearLayout composer;
-    private com.google.android.material.button.MaterialButton contextButton;
+    private Switch journalContext;
     private boolean loadingOlder, followNextReply;
     private TextView status;
     private ProgressBar progress;
@@ -249,12 +249,18 @@ public final class MainActivity extends Screen {
         placement.setMargins(dp(16), dp(4), dp(16), 0);
         root.addView(composer, root.indexOfChild(navigation), placement);
 
-        contextButton = iconButton(button("", false, this::contextSettings), R.drawable.ic_context);
-        textAction(contextButton);
-        contextButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        contextButton.setTextSize(13);
-        composer.addView(contextButton, new LinearLayout.LayoutParams(-1,-2));
-        updateContextLabel();
+        journalContext = new Switch(this);
+        journalContext.setText("Учитывать журнал тренировок");
+        journalContext.setTextColor(ink);
+        journalContext.setTextSize(14);
+        journalContext.setPadding(dp(4), 0, dp(4), 0);
+        journalContext.setMinHeight(dp(48));
+        journalContext.setChecked(model.includeHistory);
+        journalContext.setOnCheckedChangeListener((button, checked) -> {
+            model.includeHistory = checked;
+            model.saveDraft();
+        });
+        composer.addView(journalContext, new LinearLayout.LayoutParams(-1,-2));
 
         var inputRow = new LinearLayout(this);
         inputRow.setGravity(Gravity.BOTTOM);
@@ -301,40 +307,6 @@ public final class MainActivity extends Screen {
         observeChat();
     }
 
-    private void updateContextLabel() {
-        String scope = model.includeHistory && model.includeConversation ? "Журнал и диалог"
-                : model.includeHistory ? "Журнал" : model.includeConversation ? "Диалог" : "Только вопрос";
-        contextButton.setText("Контекст · " + scope);
-    }
-
-    private void contextSettings() {
-        var content = dialogBody();
-        var useJournal = contextOption(content, "Передать записи журнала",
-                "До 20 последних упражнений", model.includeHistory);
-        space(content, 12);
-        var useChat = contextOption(content, "Учитывать предыдущий диалог",
-                "До четырёх пар в том же режиме журнала", model.includeConversation);
-        panel(R.drawable.ic_context, "Контекст тренера", content, "Отмена", "Сохранить", false, () -> {
-            model.includeHistory = useJournal.isChecked();
-            model.includeConversation = useChat.isChecked();
-            model.saveDraft();
-            updateContextLabel();
-            return true;
-        });
-    }
-
-    private Switch contextOption(LinearLayout content, String title, String subtitle, boolean enabled) {
-        var toggle = new Switch(this);
-        toggle.setText(title);
-        toggle.setTextColor(ink);
-        toggle.setTextSize(16);
-        toggle.setMinHeight(dp(48));
-        toggle.setChecked(enabled);
-        content.addView(toggle, new LinearLayout.LayoutParams(-1,-2));
-        label(content, subtitle, 13, muted, false);
-        return toggle;
-    }
-
     private void renderCoachState(TrainingModel.CoachState state) {
         if (tab != 1 || question == null || send == null || state == null) return;
         if (!question.getText().toString().equals(model.draft)) {
@@ -343,7 +315,7 @@ public final class MainActivity extends Screen {
             updatingQuestion = false;
         }
         question.setEnabled(!state.loading());
-        contextButton.setEnabled(!state.loading());
+        journalContext.setEnabled(!state.loading());
         send.setEnabled(!state.loading() && !model.draft.trim().isEmpty());
         send.setContentDescription(state.error() == null ? "Отправить вопрос" : "Повторить запрос");
         send.setIconResource(state.error() == null ? R.drawable.ic_send : R.drawable.ic_retry);

@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.MutableLiveData;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.Executors;
 
@@ -15,7 +14,7 @@ public final class TrainingModel extends AndroidViewModel {
     final MutableLiveData<String> notice = new MutableLiveData<>();
     final MutableLiveData<CoachState> coach = new MutableLiveData<>(new CoachState(false, null));
     String draft;
-    boolean includeHistory, includeConversation;
+    boolean includeHistory;
     final java.util.Map<Long, Boolean> workoutExpanded = new java.util.HashMap<>();
     int workoutLimit = 20, chatLimit = 10;
     String lastExercise = "";
@@ -27,7 +26,6 @@ public final class TrainingModel extends AndroidViewModel {
         var prefs = preferences();
         draft = prefs.getString("draft", "");
         includeHistory = prefs.getBoolean("include", false);
-        includeConversation = prefs.getBoolean("includeConversation", true);
         lastExercise = prefs.getString("name", lastExercise);
         lastSets = prefs.getInt("sets", lastSets);
         lastReps = prefs.getInt("reps", lastReps);
@@ -37,8 +35,7 @@ public final class TrainingModel extends AndroidViewModel {
     record CoachState(boolean loading, String error) {}
 
     void saveDraft() {
-        preferences().edit().putString("draft", draft).putBoolean("include", includeHistory)
-                .putBoolean("includeConversation", includeConversation).apply();
+        preferences().edit().putString("draft", draft).putBoolean("include", includeHistory).apply();
     }
 
     private android.content.SharedPreferences preferences() {
@@ -88,12 +85,11 @@ public final class TrainingModel extends AndroidViewModel {
         String question = draft.trim();
         if (coach.getValue().loading() || question.isEmpty()) return;
         boolean include = includeHistory;
-        boolean includeChat = includeConversation;
         saveDraft();
         coach.setValue(new CoachState(true, null));
         NETWORK.execute(() -> {
             try {
-                var answer = CoachApi.ask(messagesFor(data, question, include, includeChat));
+                var answer = CoachApi.ask(messagesFor(data, question, include));
                 var pair = new TrainingStore.Exchange();
                 pair.question = question;
                 pair.answer = answer.answer;
@@ -111,17 +107,9 @@ public final class TrainingModel extends AndroidViewModel {
     }
 
     static java.util.List<CoachApi.Message> messagesFor(TrainingStore.Data data, String question,
-                                                     boolean include, boolean includeChat) {
+                                                     boolean include) {
         var messages = new ArrayList<CoachApi.Message>();
         messages.add(new CoachApi.Message("system", CoachApi.PROMPT));
-        if (includeChat) {
-            var previous = data.chatContext(include);
-            Collections.reverse(previous);
-            for (var pair : previous) {
-                messages.add(new CoachApi.Message("user", pair.question));
-                messages.add(new CoachApi.Message("assistant", pair.answer));
-            }
-        }
         StringBuilder prompt = new StringBuilder(question);
         if (include) {
             prompt.append("\n\nНедавние упражнения из журнала (до 20):\n");
