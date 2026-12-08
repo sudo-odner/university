@@ -15,7 +15,8 @@ public final class TrainingModel extends AndroidViewModel {
     final MutableLiveData<String> notice = new MutableLiveData<>();
     final MutableLiveData<CoachState> coach = new MutableLiveData<>(new CoachState(false, null));
     String draft;
-    boolean includeHistory;
+    boolean includeHistory, includeConversation;
+    final java.util.Map<Long, Boolean> workoutExpanded = new java.util.HashMap<>();
     int workoutLimit = 20, chatLimit = 10;
     String lastExercise = "";
     int lastSets = 3, lastReps = 10, lastGrams = 0;
@@ -26,6 +27,7 @@ public final class TrainingModel extends AndroidViewModel {
         var prefs = preferences();
         draft = prefs.getString("draft", "");
         includeHistory = prefs.getBoolean("include", false);
+        includeConversation = prefs.getBoolean("includeConversation", true);
         lastExercise = prefs.getString("name", lastExercise);
         lastSets = prefs.getInt("sets", lastSets);
         lastReps = prefs.getInt("reps", lastReps);
@@ -35,7 +37,8 @@ public final class TrainingModel extends AndroidViewModel {
     record CoachState(boolean loading, String error) {}
 
     void saveDraft() {
-        preferences().edit().putString("draft", draft).putBoolean("include", includeHistory).apply();
+        preferences().edit().putString("draft", draft).putBoolean("include", includeHistory)
+                .putBoolean("includeConversation", includeConversation).apply();
     }
 
     private android.content.SharedPreferences preferences() {
@@ -85,31 +88,12 @@ public final class TrainingModel extends AndroidViewModel {
         String question = draft.trim();
         if (coach.getValue().loading() || question.isEmpty()) return;
         boolean include = includeHistory;
+        boolean includeChat = includeConversation;
         saveDraft();
         coach.setValue(new CoachState(true, null));
         NETWORK.execute(() -> {
             try {
-                var messages = new ArrayList<CoachApi.Message>();
-                messages.add(new CoachApi.Message("system", CoachApi.PROMPT));
-                var previous = data.chatContext(include);
-                Collections.reverse(previous);
-                for (var pair : previous) {
-                    messages.add(new CoachApi.Message("user", pair.question));
-                    messages.add(new CoachApi.Message("assistant", pair.answer));
-                }
-                StringBuilder prompt = new StringBuilder(question);
-                if (include) {
-                    prompt.append("\n\nНедавние упражнения из журнала (до 20):\n");
-                    var format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-                    var rows = data.context();
-                    if (rows.isEmpty()) prompt.append("Записей пока нет.");
-                    for (var row : rows)
-                        prompt.append(format.format(row.date)).append(" · ").append(row.title).append(" · ")
-                                .append(row.name).append(" · ").append(row.sets).append("×").append(row.reps)
-                                .append(" · ").append(row.grams / 1000.0).append(" кг\n");
-                }
-                messages.add(new CoachApi.Message("user", prompt.toString()));
-                var answer = CoachApi.ask(messages);
+                var answer = CoachApi.ask(messagesFor(data, question, include, includeChat));
                 var pair = new TrainingStore.Exchange();
                 pair.question = question;
                 pair.answer = answer.answer;
@@ -124,6 +108,33 @@ public final class TrainingModel extends AndroidViewModel {
                 finish("Не удалось завершить запрос. Проверьте настройки и свободное место.");
             }
         });
+    }
+
+    static java.util.List<CoachApi.Message> messagesFor(TrainingStore.Data data, String question,
+                                                     boolean include, boolean includeChat) {
+        var messages = new ArrayList<CoachApi.Message>();
+        messages.add(new CoachApi.Message("system", CoachApi.PROMPT));
+        if (includeChat) {
+            var previous = data.chatContext(include);
+            Collections.reverse(previous);
+            for (var pair : previous) {
+                messages.add(new CoachApi.Message("user", pair.question));
+                messages.add(new CoachApi.Message("assistant", pair.answer));
+            }
+        }
+        StringBuilder prompt = new StringBuilder(question);
+        if (include) {
+            prompt.append("\n\nНедавние упражнения из журнала (до 20):\n");
+            var format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+            var rows = data.context();
+            if (rows.isEmpty()) prompt.append("Записей пока нет.");
+            for (var row : rows)
+                prompt.append(format.format(row.date)).append(" · ").append(row.title).append(" · ")
+                        .append(row.name).append(" · ").append(row.sets).append("×").append(row.reps)
+                        .append(" · ").append(row.grams / 1000.0).append(" кг\n");
+        }
+        messages.add(new CoachApi.Message("user", prompt.toString()));
+        return messages;
     }
 
     private void finish(String error) {

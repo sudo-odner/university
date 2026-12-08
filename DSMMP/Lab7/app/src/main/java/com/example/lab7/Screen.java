@@ -22,6 +22,7 @@ import com.google.android.material.snackbar.Snackbar;
 
 abstract class Screen extends AppCompatActivity {
     LinearLayout root, body, navigation;
+    private LinearLayout fixedHeader;
     ScrollView scroll;
     int ink, muted, paper, surface, accent, tint, onAccent, danger, onDanger;
     int tab;
@@ -34,18 +35,22 @@ abstract class Screen extends AppCompatActivity {
         super.onCreate(state);
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        ink = Color.parseColor(night ? "#F1F1F5" : "#202530");
-        muted = Color.parseColor(night ? "#BFC3CC" : "#505B69");
-        paper = Color.parseColor(night ? "#171926" : "#F3F3F8");
-        surface = Color.parseColor(night ? "#222538" : "#FFFFFF");
-        accent = Color.parseColor(night ? "#BFC1FF" : "#49478D");
-        tint = Color.parseColor(night ? "#333656" : "#E8E7FA");
+        ink = Color.parseColor(night ? "#EDF5EF" : "#202530");
+        muted = Color.parseColor(night ? "#B3C9BB" : "#505B69");
+        paper = Color.parseColor(night ? "#111D17" : "#F0F6F1");
+        surface = Color.parseColor(night ? "#1D2D24" : "#FFFFFF");
+        accent = Color.parseColor(night ? "#A0E1B4" : "#235D40");
+        tint = Color.parseColor(night ? "#2B4938" : "#DCEEE1");
         onAccent = night ? paper : Color.WHITE;
         danger = Color.parseColor(night ? "#FFB4AB" : "#9A352C");
         onDanger = night ? paper : Color.WHITE;
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = column();
         root.setBackgroundColor(paper);
+        fixedHeader = column();
+        fixedHeader.setPadding(dp(20),dp(12),dp(20),dp(12));
+        fixedHeader.setVisibility(View.GONE);
+        root.addView(fixedHeader);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         body = column();
@@ -69,12 +74,19 @@ abstract class Screen extends AppCompatActivity {
     }
 
     void page(String title, String subtitle) {
+        page(title, subtitle, false);
+    }
+
+    void page(String title, String subtitle, boolean pinned) {
         body.removeAllViews();
         navigation.removeAllViews();
-        label(body, title, 32, ink, true);
-        space(body, 6);
-        label(body, subtitle, 15, muted, false);
-        space(body, 20);
+        fixedHeader.removeAllViews();
+        fixedHeader.setVisibility(pinned ? View.VISIBLE : View.GONE);
+        var heading = pinned ? fixedHeader : body;
+        label(heading, title, pinned ? 24 : 32, ink, true);
+        space(heading, 6);
+        label(heading, subtitle, pinned ? 13 : 15, muted, false);
+        if (!pinned) space(body, 20);
         String[] labels = tabs();
         for (int i = 0; i < labels.length; i++) {
             int page = i;
@@ -102,6 +114,7 @@ abstract class Screen extends AppCompatActivity {
             params.setMargins(dp(3), 0, dp(3), 0);
             navigation.addView(item, params);
         }
+        body.setPadding(dp(20),dp(pinned ? 4 : 18),dp(20),dp(pinned ? 8 : 20));
         scroll.scrollTo(0, 0);
     }
 
@@ -226,7 +239,7 @@ abstract class Screen extends AppCompatActivity {
         button.setInsetBottom(0);
         button.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
         int[][] states = {{-android.R.attr.state_enabled}, {}};
-        button.setBackgroundTintList(new ColorStateList(states, new int[]{surface, filled ? accent : tint}));
+        button.setBackgroundTintList(new ColorStateList(states, new int[]{paper, filled ? accent : tint}));
         button.setTextColor(new ColorStateList(states, new int[]{muted, filled ? onAccent : accent}));
         button.setOnClickListener(v -> action.run());
         return button;

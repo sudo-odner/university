@@ -3,12 +3,14 @@ package com.example.lab7;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ContentUris;
 import android.os.Bundle;
 import android.provider.CalendarContract;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.*;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
@@ -25,7 +27,9 @@ public final class MainActivity extends Screen {
     private LiveData<?> rows;
     private LinearLayout list;
     private EditText question;
-    private CheckBox history;
+    private LinearLayout composer;
+    private com.google.android.material.button.MaterialButton contextButton;
+    private boolean loadingOlder, followNextReply;
     private TextView status;
     private ProgressBar progress;
     private LinearLayout coachFeedback;
@@ -64,6 +68,13 @@ public final class MainActivity extends Screen {
         rows = null;
         tab = index;
         question = null;
+        body.setGravity(Gravity.TOP);
+        loadingOlder = false;
+        followNextReply = false;
+        if (composer != null) {
+            root.removeView(composer);
+            composer = null;
+        }
         switch (tab) {
             case 0 -> journal();
             case 1 -> coach();
@@ -94,21 +105,43 @@ public final class MainActivity extends Screen {
             label(empty, "Начните с первой тренировки", 21, ink, true);
             label(empty, "Создайте тренировку и добавьте упражнения с подходами, повторениями и весом.", 15, muted, false);
         }
-        if (!all.isEmpty()) section(list, "Тренировки");
+        String currentMonth = null;
         for (int i = 0; i < Math.min(all.size(), model.workoutLimit); i++) {
             var session = all.get(i);
+            String month = date(session.workout.date, "LLLL yyyy");
+            if (!month.equals(currentMonth)) {
+                currentMonth = month;
+                section(list, month.substring(0,1).toUpperCase(Locale.forLanguageTag("ru")) + month.substring(1));
+            }
             var group = group(list);
             var header = row(group, false);
-            rowCopy(header, R.drawable.ic_weights, session.workout.title,
-                    date(session.workout.date, "d MMMM yyyy"));
+            int totalSets = 0;
+            for (var exercise : session.exercises) totalSets += exercise.sets;
+            var heading = rowCopy(header, R.drawable.ic_weights, session.workout.title,
+                    date(session.workout.date, "d MMMM") + "  ·  Упр. " + session.exercises.size());
+            space(heading, 5);
+            label(heading, "Подходы  " + totalSets, 13, accent, true);
+            boolean expanded = Boolean.TRUE.equals(model.workoutExpanded.getOrDefault(session.workout.id, i == 0));
             textAction(rowIcon(header, R.drawable.ic_delete, "Удалить тренировку: " + session.workout.title,
                     false, () -> confirm("Удалить тренировку?", session.workout.title,
                             "Все упражнения этой тренировки будут удалены из журнала.",
                             () -> model.removeWorkout(session.workout.id))));
-
+            var toggle = rowIcon(header, expanded ? R.drawable.ic_collapse : R.drawable.ic_expand,
+                    "Упражнения: " + session.workout.title, false, () -> {});
+            var exercises = column();
+            group.addView(exercises);
+            exercises.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            toggle.setSelected(expanded);
+            toggle.setOnClickListener(view -> {
+                boolean show = exercises.getVisibility() != View.VISIBLE;
+                model.workoutExpanded.put(session.workout.id, show);
+                exercises.setVisibility(show ? View.VISIBLE : View.GONE);
+                toggle.setIconResource(show ? R.drawable.ic_collapse : R.drawable.ic_expand);
+                toggle.setSelected(show);
+            });
             session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
             for (var exercise : session.exercises) {
-                var entry = row(group, true);
+                var entry = row(exercises, true);
                 var contents = column();
                 entry.addView(contents, new LinearLayout.LayoutParams(0,-2,1));
                 label(contents, exercise.name, 16, ink, true);
@@ -121,7 +154,7 @@ public final class MainActivity extends Screen {
                                 () -> model.removeExercise(exercise.id))));
             }
 
-            var footer = row(group, true);
+            var footer = row(exercises, true);
             var add = iconButton(button("Добавить упражнение", false, () -> newExercise(session.workout)),
                     R.drawable.ic_add);
             textAction(add);
@@ -204,30 +237,43 @@ public final class MainActivity extends Screen {
     }
 
     private void coach() {
-        page("ИИ-тренер", "Техника упражнений и рекомендации по нагрузке");
-        var block = card(body, false);
-        fieldLabel(block, "Вопрос тренеру");
-        question = field(block, "Например, как удерживать спину в приседе?", 800,
+        page("ИИ-тренер", "Техника и нагрузка", true);
+        body.setGravity(Gravity.BOTTOM);
+        list = column();
+        body.addView(list, new LinearLayout.LayoutParams(-1,-2));
+
+        composer = column();
+        composer.setBackground(round(surface, 22));
+        composer.setPadding(dp(10),dp(6),dp(10),dp(10));
+        var placement = new LinearLayout.LayoutParams(-1,-2);
+        placement.setMargins(dp(16), dp(4), dp(16), 0);
+        root.addView(composer, root.indexOfChild(navigation), placement);
+
+        contextButton = iconButton(button("", false, this::contextSettings), R.drawable.ic_context);
+        textAction(contextButton);
+        contextButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        contextButton.setTextSize(13);
+        composer.addView(contextButton, new LinearLayout.LayoutParams(-1,-2));
+        updateContextLabel();
+
+        var inputRow = new LinearLayout(this);
+        inputRow.setGravity(Gravity.BOTTOM);
+        composer.addView(inputRow, new LinearLayout.LayoutParams(-1,-2));
+        var inputColumn = column();
+        inputRow.addView(inputColumn, new LinearLayout.LayoutParams(0,-2,1));
+        question = field(inputColumn, "Сообщение тренеру", 800,
                 TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         insetField(question);
-        question.setMaxLines(5);
+        question.setMaxLines(4);
         question.setText(model.draft);
-        history = new CheckBox(this);
-        history.setText("Передать до 20 недавних записей журнала");
-        history.setTextColor(ink);
-        history.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
-        history.setMinHeight(dp(48));
-        history.setChecked(model.includeHistory);
-        block.addView(history);
-        label(block, "Тренер получит вопрос и до четырёх предыдущих пар сообщений.", 13, muted, false);
-        history.setOnCheckedChangeListener((button, checked) -> {
-            model.includeHistory = checked;
-            model.saveDraft();
-        });
-        send = action(block, "Отправить вопрос", true, () -> {
+        var inputMargins = (LinearLayout.LayoutParams)question.getLayoutParams();
+        inputMargins.bottomMargin = 0;
+
+        send = rowIcon(inputRow, R.drawable.ic_send, "Отправить вопрос", true, () -> {
             var keyboard = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             keyboard.hideSoftInputFromWindow(question.getWindowToken(), 0);
             question.clearFocus();
+            followNextReply = true;
             model.send();
         });
         question.addTextChangedListener(new TextWatcher() {
@@ -238,20 +284,55 @@ public final class MainActivity extends Screen {
             }
             public void afterTextChanged(Editable s) {}
         });
-        iconButton(send, R.drawable.ic_send);
-        coachFeedback = column();
-        coachFeedback.setPadding(0,dp(12),0,0);
-        block.addView(coachFeedback);
+        coachFeedback = new LinearLayout(this);
+        coachFeedback.setPadding(dp(4),dp(8),dp(4),0);
+        coachFeedback.setGravity(Gravity.CENTER_VERTICAL);
+        composer.addView(coachFeedback);
         progress = new ProgressBar(this);
         progress.setContentDescription("Ожидаем ответ тренера");
-        coachFeedback.addView(progress, new LinearLayout.LayoutParams(dp(25),dp(25)));
-        status = label(coachFeedback, "", 15, ink, false);
+        var indicator = new LinearLayout.LayoutParams(dp(18),dp(18));
+        indicator.setMarginEnd(dp(8));
+        coachFeedback.addView(progress, indicator);
+        status = new TextView(this);
+        status.setTextSize(13);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        coachFeedback.addView(status, new LinearLayout.LayoutParams(0,-2,1));
         renderCoachState(model.coach.getValue());
-        section(body, "История диалога");
-        list = column();
-        body.addView(list);
         observeChat();
+    }
+
+    private void updateContextLabel() {
+        String scope = model.includeHistory && model.includeConversation ? "Журнал и диалог"
+                : model.includeHistory ? "Журнал" : model.includeConversation ? "Диалог" : "Только вопрос";
+        contextButton.setText("Контекст · " + scope);
+    }
+
+    private void contextSettings() {
+        var content = dialogBody();
+        var useJournal = contextOption(content, "Передать записи журнала",
+                "До 20 последних упражнений", model.includeHistory);
+        space(content, 12);
+        var useChat = contextOption(content, "Учитывать предыдущий диалог",
+                "До четырёх пар в том же режиме журнала", model.includeConversation);
+        panel(R.drawable.ic_context, "Контекст тренера", content, "Отмена", "Сохранить", false, () -> {
+            model.includeHistory = useJournal.isChecked();
+            model.includeConversation = useChat.isChecked();
+            model.saveDraft();
+            updateContextLabel();
+            return true;
+        });
+    }
+
+    private Switch contextOption(LinearLayout content, String title, String subtitle, boolean enabled) {
+        var toggle = new Switch(this);
+        toggle.setText(title);
+        toggle.setTextColor(ink);
+        toggle.setTextSize(16);
+        toggle.setMinHeight(dp(48));
+        toggle.setChecked(enabled);
+        content.addView(toggle, new LinearLayout.LayoutParams(-1,-2));
+        label(content, subtitle, 13, muted, false);
+        return toggle;
     }
 
     private void renderCoachState(TrainingModel.CoachState state) {
@@ -262,12 +343,14 @@ public final class MainActivity extends Screen {
             updatingQuestion = false;
         }
         question.setEnabled(!state.loading());
-        history.setEnabled(!state.loading());
+        contextButton.setEnabled(!state.loading());
         send.setEnabled(!state.loading() && !model.draft.trim().isEmpty());
-        send.setText(state.error() == null ? "Отправить вопрос" : "Повторить запрос");
+        send.setContentDescription(state.error() == null ? "Отправить вопрос" : "Повторить запрос");
+        send.setIconResource(state.error() == null ? R.drawable.ic_send : R.drawable.ic_retry);
+        if (state.error() != null) followNextReply = false;
         progress.setVisibility(state.loading() ? View.VISIBLE : View.GONE);
         coachFeedback.setVisibility(state.loading() || state.error() != null ? View.VISIBLE : View.GONE);
-        status.setTextColor(state.error() == null ? ink : danger);
+        status.setTextColor(state.error() == null ? muted : danger);
         status.setText(state.loading() ? "Тренер готовит ответ…" : state.error());
     }
 
@@ -276,30 +359,54 @@ public final class MainActivity extends Screen {
         var source = model.data.chat(model.chatLimit + 1);
         rows = source;
         source.observe(this, all -> {
+            var renderedList = list;
+            int oldHeight = list.getHeight();
+            int oldScroll = scroll.getScrollY();
+            boolean follow = followNextReply || !scroll.canScrollVertically(1) || oldHeight == 0;
+            boolean older = loadingOlder;
+            if (!older) followNextReply = false;
+            loadingOlder = false;
             list.removeAllViews();
-            if (all.isEmpty()) label(card(list, false), "Здесь появятся сохранённые ответы тренера.", 15, muted, false);
-            for (int i = 0; i < Math.min(model.chatLimit, all.size()); i++) {
-                var pair = all.get(i);
-                var transcript = group(list);
-                var userRow = row(transcript, false);
-                var user = column();
-                userRow.addView(user, new LinearLayout.LayoutParams(-1,-2));
-                label(user, "Вы", 13, muted, true);
-                space(user, 6);
-                label(user, pair.question, 16, ink, false);
-                var reply = row(transcript, true);
-                var copy = column();
-                reply.addView(copy, new LinearLayout.LayoutParams(-1,-2));
-                detail(copy, R.drawable.ic_spark, "Рекомендация ИИ", accent);
-                space(copy, 8);
-                label(copy, pair.answer, 16, ink, false);
-                if (pair.nextTitle != null) iconButton(
-                        action(copy, "Запланировать · " + pair.nextMinutes + " мин", false,
-                                () -> plan(pair.nextTitle, pair.nextMinutes)), R.drawable.ic_calendar);
+            if (all.isEmpty()) {
+                var welcome = card(list, false);
+                detail(welcome, R.drawable.ic_spark, "С чего начнём?", accent);
+                space(welcome, 8);
+                label(welcome, "Спросите о технике упражнения или нагрузке на следующей тренировке.",
+                        15, muted, false);
             }
-            if (all.size() > model.chatLimit) action(list, "Более ранние ответы", false, () -> {
-                model.chatLimit += 10;
-                observeChat();
+            if (all.size() > model.chatLimit) {
+                textAction(action(list, "Более ранние сообщения", false, () -> {
+                    loadingOlder = true;
+                    model.chatLimit += 10;
+                    observeChat();
+                }));
+            }
+            for (int i = Math.min(model.chatLimit, all.size()) - 1; i >= 0; i--) {
+                var pair = all.get(i);
+                var holder = new FrameLayout(this);
+                list.addView(holder, new LinearLayout.LayoutParams(-1,-2));
+                var user = column();
+                user.setBackground(round(tint, 18));
+                user.setPadding(dp(14),dp(10),dp(14),dp(10));
+                var right = new FrameLayout.LayoutParams(-2,-2,Gravity.END);
+                right.setMarginStart(dp(40));
+                holder.addView(user, right);
+                var questionText = label(user, pair.question, 16, ink, false);
+                questionText.setMaxWidth(Math.max(dp(150), getResources().getDisplayMetrics().widthPixels - dp(110)));
+                space(list, 12);
+                var reply = card(list, false);
+                detail(reply, R.drawable.ic_spark, "Рекомендация ИИ", accent);
+                space(reply, 8);
+                label(reply, pair.answer, 16, ink, false);
+                if (pair.nextTitle != null) iconButton(
+                        action(reply, "Запланировать · " + pair.nextMinutes + " мин", false,
+                                () -> plan(pair.nextTitle, pair.nextMinutes)), R.drawable.ic_calendar);
+                space(list, 8);
+            }
+            list.post(() -> {
+                if (tab != 1 || list != renderedList) return;
+                if (older) scroll.scrollTo(0, oldScroll + renderedList.getHeight() - oldHeight);
+                else if (follow) scroll.scrollTo(0, body.getHeight());
             });
         });
     }
@@ -307,10 +414,23 @@ public final class MainActivity extends Screen {
     private void planning() {
         page("Календарь", "План следующей тренировки");
         var group = group(body);
-        rowCopy(row(group, false), R.drawable.ic_calendar, "Дата и время", "Выбираются при планировании");
-        rowCopy(row(group, true), R.drawable.ic_clock, "Напоминание", "Настраивается в системном календаре");
+        rowCopy(row(group, false), R.drawable.ic_calendar, "Следующая тренировка",
+                "Выберите дату, время и длительность");
+        rowCopy(row(group, true), R.drawable.ic_clock, "Напоминание",
+                "Настраивается при сохранении в календаре");
         iconButton(action(body, "Запланировать тренировку", true, () -> plan("Тренировка", 45)),
                 R.drawable.ic_calendar);
+        textAction(iconButton(action(body, "Открыть системный календарь", false, this::openCalendar),
+                R.drawable.ic_calendar));
+    }
+
+    private void openCalendar() {
+        var uri = ContentUris.withAppendedId(CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(),
+                System.currentTimeMillis());
+        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+        catch (ActivityNotFoundException | SecurityException unavailable) {
+            toast("Системный календарь недоступен");
+        }
     }
 
     private void plan(String suggestedTitle, int minutes) {
