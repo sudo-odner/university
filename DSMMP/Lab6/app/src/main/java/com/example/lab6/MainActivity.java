@@ -271,29 +271,36 @@ public final class MainActivity extends Screen {
         }
         HabitStore.Progress leader = progress.get(0);
         if (leader.done > 0) {
-            var feature = card(list, true);
-            label(feature, "Самая стабильная в этой выборке", 13, muted, true);
-            label(feature, leader.name + " · " + percent(leader) + "%", 22, accent, true);
+            var feature = row(group(list), false);
+            rowCopy(feature, R.drawable.ic_check, leader.name + " · " + percent(leader) + "%",
+                    "Самая стабильная в этой выборке");
         }
+        section(list, "Привычки  ·  " + progress.size());
+        var group = group(list);
+        boolean separated = false;
         for (var item : progress) {
-            var block = card(list, item.today == 1);
-            label(block, item.name, 21, ink, true);
-            space(block, 6);
-            label(block, item.category + " · " + percent(item) + "% за " + model.period + " дн.", 14, muted, false);
-            space(block, 8);
+            var row = row(group, separated);
+            separated = true;
             HabitModel.Streak streak = streaks.get(item.id);
-            if (streak != null) {
-                label(block, "Серия " + streak.current + " · Рекорд " + streak.best + " дн.", 15, ink, true);
-                if (streak.current > 1 && streak.current == streak.best && item.today == 1)
-                    label(block, "Вы на уровне личного рекорда", 14, accent, true);
-            } else label(block, "Серия 0 · Рекорд 0 дн.", 15, ink, true);
-            if (item.today == 0)
-                iconButton(action(block, "Отметить сегодня", true,
-                        () -> model.mark(item.id, item.createdDay, today)), R.drawable.ic_check);
-            else
-                iconButton(action(block, "Выполнено сегодня", false,
-                        () -> confirmUndo(item.id, item.name, today)), R.drawable.ic_check);
-            textAction(iconButton(action(block, "Выбрать дату", false, () -> pickDay(item)), R.drawable.ic_calendar));
+            var copy = rowCopy(row, R.drawable.ic_history, item.name,
+                    item.category + "  ·  " + percent(item) + "% за " + model.period + " дн.");
+            space(copy, 6);
+            int current = streak == null ? 0 : streak.current;
+            int best = streak == null ? 0 : streak.best;
+            label(copy, "Серия " + current + "  ·  Рекорд " + best + " дн.", 13, muted, false);
+            if (current > 1 && current == best && item.today == 1) {
+                space(copy, 4);
+                label(copy, "На уровне личного рекорда", 13, accent, true);
+            }
+            boolean done = item.today == 1;
+            rowIcon(row, done ? R.drawable.ic_check : R.drawable.ic_circle,
+                    (done ? "Выполнено сегодня" : "Отметить сегодня") + ": " + item.name,
+                    done, () -> {
+                        if (done) confirmUndo(item.id, item.name, today);
+                        else model.mark(item.id, item.createdDay, today);
+                    });
+            textAction(rowIcon(row, R.drawable.ic_calendar, "Выбрать дату: " + item.name,
+                    false, () -> pickDay(item)));
         }
     }
 
@@ -307,12 +314,20 @@ public final class MainActivity extends Screen {
             empty("История пока пуста", "Отметьте выполнение в разделе «Привычки».");
             return;
         }
+        long currentDay = Long.MIN_VALUE;
+        LinearLayout group = null;
         for (int i = 0; i < Math.min(rows.size(), model.limit); i++) {
-            var row = rows.get(i);
-            var block = card(list, false);
-            label(block, row.name, 18, ink, true);
-            label(block, Days.display(row.day) + " · " + row.category, 14, muted, false);
-            action(block, "Снять отметку", false, () -> confirmUndo(row.habitId, row.name, row.day));
+            var item = rows.get(i);
+            boolean sameDay = currentDay == item.day;
+            if (!sameDay) {
+                currentDay = item.day;
+                section(list, Days.display(currentDay));
+                group = group(list);
+            }
+            var entry = row(group, sameDay);
+            rowCopy(entry, R.drawable.ic_check, item.name, item.category);
+            textAction(rowIcon(entry, R.drawable.ic_undo, "Снять отметку: " + item.name,
+                    false, () -> confirmUndo(item.habitId, item.name, item.day)));
         }
         if (rows.size() > model.limit) action(list, "Показать ещё", false, () -> {
             model.limit += 40;
@@ -329,8 +344,11 @@ public final class MainActivity extends Screen {
     }
 
     private void chart() {
-        var block = card(body, true);
-        label(block, "Отметки за последние 7 дней", 19, ink, true);
+        var block = card(body, false);
+        var total = label(block, "—", 30, ink, true);
+        space(block, 4);
+        label(block, "Отметки за последние 7 дней", 14, muted, false);
+        space(block, 8);
         var chart = new WeekChart(this, accent, muted);
         block.addView(chart, new LinearLayout.LayoutParams(-1, dp(91)));
         chips(body, new String[]{"7 дней","30 дней","90 дней"}, model.period == 7 ? 0 : model.period == 30 ? 1 : 2, i -> {
@@ -339,7 +357,12 @@ public final class MainActivity extends Screen {
         });
         var source = model.store.data.dynamics(today-6, today);
         chartSource = source;
-        source.observe(this, rows -> chart.setDays(today, rows));
+        source.observe(this, rows -> {
+            int sum = 0;
+            for (var day : rows) sum += day.total;
+            total.setText(Integer.toString(sum));
+            chart.setDays(today, rows);
+        });
     }
 
     private void addHabit() {
@@ -426,9 +449,11 @@ public final class MainActivity extends Screen {
 
     private void demoBanner() {
         if (!model.isDemo()) return;
-        var banner = card(body, true);
-        detail(banner, R.drawable.ic_history, "Демонстрационные данные", accent);
-        action(banner, "Выйти из деморежима", false, model::leaveDemo);
+        var banner = row(group(body), false);
+        rowCopy(banner, R.drawable.ic_history, "Демонстрационные данные", null);
+        var exit = button("Выйти", false, model::leaveDemo);
+        exit.setContentDescription("Выйти из деморежима");
+        banner.addView(exit, new LinearLayout.LayoutParams(-2,-2));
     }
 
     private void updateDemoButton(boolean loading) {
@@ -444,44 +469,48 @@ public final class MainActivity extends Screen {
             return;
         }
         page("Хранение", "История хранится на этом устройстве");
+        section(body, "Демонстрация");
         var demo = card(body, false);
-        label(demo, "Демонстрация", 20, ink, true);
-        space(demo, 8);
-        label(demo, "20 привычек и 10 000 отметок для проверки поиска, фильтров и аналитики.", 15, muted, false);
+        label(demo, "10 000 отметок", 23, ink, true);
+        space(demo, 6);
+        label(demo, "20 привычек в пяти категориях", 14, muted, false);
         demoButton = iconButton(action(demo, "Загрузить 10 000 отметок", true, model::enterDemo), R.drawable.ic_history);
         updateDemoButton(Boolean.TRUE.equals(model.demoLoading.getValue()));
+
         var prefs = CleanupWorker.prefs(this);
         int days = prefs.getInt("days", 0);
-        var block = card(body, true);
-        label(block, "Автоочистка отметок", 22, ink, true);
-        space(block, 8);
-        label(block, days == 0 ? "Выключена · отметки хранятся бессрочно" : "Текущий срок · " + days + " дней", 16, accent, true);
-        space(block, 10);
-        detail(block, R.drawable.ic_history, "Предупреждение минимум за сутки", muted);
-        space(block, 6);
-        label(block, "При отключённых уведомлениях очистка приостановлена.", 14, muted, false);
+        section(body, "Автоочистка");
+        var settings = group(body);
+        var retention = row(settings, false);
+        rowCopy(retention, R.drawable.ic_storage, "Срок хранения",
+                days == 0 ? "Бессрочно" : days + " дней");
+        rowLink(retention, R.drawable.ic_arrow_right, "Изменить срок", () -> retention(days));
+
+        boolean notifications = CleanupWorker.canNotify(this);
+        var notice = row(settings, true);
+        rowCopy(notice, R.drawable.ic_bell, "Уведомления", notifications ? "Включены" : "Отключены");
+        rowLink(notice, R.drawable.ic_arrow_right, "Настроить уведомления", () -> {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+            } else {
+                startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            }
+        });
         long pending = prefs.getLong("cutoff", Long.MIN_VALUE);
-        if (pending != Long.MIN_VALUE)
-            label(block, "Объявлено удаление отметок раньше " + Days.display(pending), 15, ink, true);
-        if (!CleanupWorker.canNotify(this)) {
-            space(block, 12);
-            label(block, "Уведомления об очистке отключены", 15, ink, true);
-            action(block, "Настроить уведомления", false, () -> {
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    permission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
-                } else {
-                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
-                }
-            });
-        }
-        space(block, 8);
-        action(block, "Изменить срок", true, () -> retention(days));
+        String status = pending == Long.MIN_VALUE
+                ? "Предупреждение придёт минимум за сутки. Без уведомлений автоочистка приостановлена."
+                : "Объявлено удаление отметок раньше " + Days.display(pending);
+        label(body, status, 13, muted, false);
+        space(body, 8);
+
+        section(body, "Резервная копия");
         var archive = card(body, false);
-        label(archive, "Резервная копия истории", 20, ink, true);
-        space(archive, 8);
-        label(archive, "В CSV попадут все сохранённые отметки.", 15, muted, false);
-        action(archive, "Сохранить и поделиться CSV", false, () -> export.launch("rhythm-" + Days.iso(today) + ".csv"));
+        label(archive, "Экспорт истории", 17, ink, true);
+        space(archive, 6);
+        label(archive, "В CSV попадут все сохранённые отметки.", 14, muted, false);
+        iconButton(action(archive, "Сохранить и поделиться CSV", false,
+                () -> export.launch("rhythm-" + Days.iso(today) + ".csv")), R.drawable.ic_download);
     }
 }
