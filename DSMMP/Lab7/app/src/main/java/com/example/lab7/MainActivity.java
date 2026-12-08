@@ -98,15 +98,19 @@ public final class MainActivity extends Screen {
             var session = all.get(i);
             var block = card(list, i == 0);
             label(block, session.workout.title, 23, ink, true);
+            space(block, 6);
             detail(block, R.drawable.ic_calendar, date(session.workout.date, "d MMMM yyyy"), muted);
             space(block, 8);
             if (session.exercises.isEmpty()) label(block, "Пока без упражнений", 15, muted, false);
             session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
             for (var exercise : session.exercises) {
+                divider(block);
                 var line = new LinearLayout(this);
+                line.setPadding(0,dp(8),0,dp(8));
                 line.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 var details = column();
                 label(details, exercise.name, 16, ink, true);
+                space(details, 5);
                 label(details, exercise.sets + " × " + exercise.reps + " · " + (exercise.grams == 0
                         ? "без доп. веса" : mass(exercise.grams) + " кг"), 14, muted, false);
                 line.addView(details, new LinearLayout.LayoutParams(0,-2,1));
@@ -121,9 +125,9 @@ public final class MainActivity extends Screen {
             }
             iconButton(action(block, "Добавить упражнение", true, () -> newExercise(session.workout)),
                     R.drawable.ic_add);
-            iconButton(action(block, "Удалить тренировку", false, () -> confirm("Удалить тренировку?",
+            textAction(iconButton(action(block, "Удалить тренировку", false, () -> confirm("Удалить тренировку?",
                     session.workout.title, "Все упражнения этой тренировки будут удалены из журнала.",
-                    () -> model.removeWorkout(session.workout.id))), R.drawable.ic_delete);
+                    () -> model.removeWorkout(session.workout.id))), R.drawable.ic_delete));
         }
         if (all.size() > model.workoutLimit) action(list, "Показать ещё", false, () -> {
             model.workoutLimit += 20;
@@ -133,14 +137,14 @@ public final class MainActivity extends Screen {
 
     private void newWorkout() {
         var content = dialogBody();
-        label(content, "Название", 14, ink, true);
+        fieldLabel(content, "Название");
         EditText title = field(content, "Название тренировки", 80, TEXT);
         insetField(title);
         title.setSingleLine(true);
         title.setText("Тренировка");
         title.selectAll();
         var when = Calendar.getInstance();
-        label(content, "Дата тренировки", 14, ink, true);
+        fieldLabel(content, "Дата тренировки");
         var pick = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
                 false, () -> {}), R.drawable.ic_calendar);
         pick.setOnClickListener(view -> selectDate(when, false,
@@ -159,8 +163,8 @@ public final class MainActivity extends Screen {
     private void newExercise(TrainingStore.Workout workout) {
         var content = dialogBody();
         detail(content, R.drawable.ic_weights, workout.title, accent);
-        space(content, 10);
-        label(content, "Упражнение", 14, ink, true);
+        space(content, 16);
+        fieldLabel(content, "Упражнение");
         EditText name = field(content, "Например, жим гантелей", 80, TEXT);
         name.setSingleLine(true);
         name.setText(model.lastExercise);
@@ -175,7 +179,7 @@ public final class MainActivity extends Screen {
         content.addView(load);
         EditText sets = number(setsColumn, "Подходы", model.lastSets);
         EditText reps = number(repsColumn, "Повторения", model.lastReps);
-        label(content, "Дополнительный вес, кг", 14, ink, true);
+        fieldLabel(content, "Дополнительный вес, кг");
         EditText weight = field(content, "0", 9, NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         insetField(weight);
         weight.setText(mass(model.lastGrams).replace(',', '.'));
@@ -205,6 +209,7 @@ public final class MainActivity extends Screen {
         page("ИИ-тренер", "Техника упражнений и рекомендации по нагрузке");
         var block = card(body, true);
         label(block, "Задайте вопрос", 22, ink, true);
+        space(block, 12);
         question = field(block, "Например, как удерживать спину в приседе?", 800,
                 TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         question.setMaxLines(5);
@@ -215,7 +220,7 @@ public final class MainActivity extends Screen {
         history.setMinHeight(dp(48));
         history.setChecked(model.includeHistory);
         block.addView(history);
-        label(block, "Тренер получает вопрос и до четырёх предыдущих пар сообщений. Записи журнала передаются по выбору.", 13, muted, false);
+        label(block, "Тренер получит вопрос и до четырёх предыдущих пар сообщений.", 13, muted, false);
         history.setOnCheckedChangeListener((button, checked) -> {
             model.includeHistory = checked;
             model.saveDraft();
@@ -234,6 +239,7 @@ public final class MainActivity extends Screen {
             }
             public void afterTextChanged(Editable s) {}
         });
+        space(block, 8);
         coachFeedback = card(block, false);
         progress = new ProgressBar(this);
         progress.setContentDescription("Ожидаем ответ тренера");
@@ -276,6 +282,7 @@ public final class MainActivity extends Screen {
                 var pair = all.get(i);
                 var user = card(list, false);
                 label(user, "Вы", 13, muted, true);
+                space(user, 6);
                 label(user, pair.question, 16, ink, false);
                 var reply = card(list, true);
                 detail(reply, R.drawable.ic_spark, "Рекомендация ИИ", accent);
@@ -305,7 +312,7 @@ public final class MainActivity extends Screen {
 
     private void plan(String suggestedTitle, int minutes) {
         var content = dialogBody();
-        label(content, "Название события", 14, muted, true);
+        fieldLabel(content, "Название события");
         EditText title = field(content, "Тренировка", 80, TEXT);
         title.setSingleLine(true);
         title.setText(suggestedTitle);
@@ -316,12 +323,28 @@ public final class MainActivity extends Screen {
         when.set(Calendar.MINUTE, 0);
         when.set(Calendar.SECOND, 0);
         when.set(Calendar.MILLISECOND, 0);
-        label(content, "Начало", 14, ink, true);
-        var day = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
+        fieldLabel(content, "Начало");
+        var slot = new LinearLayout(this);
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 380
+                && getResources().getConfiguration().fontScale <= 1.2f;
+        slot.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        content.addView(slot);
+        var day = iconButton(button(date(when.getTimeInMillis(), "d MMMM yyyy"),
                 false, () -> {}), R.drawable.ic_calendar);
         day.setOnClickListener(v -> selectDate(when, true,
                 () -> day.setText(date(when.getTimeInMillis(), "d MMMM yyyy"))));
-        var hour = iconButton(action(content, "18:00", false, () -> {}), R.drawable.ic_clock);
+        var hour = iconButton(button("18:00", false, () -> {}), R.drawable.ic_clock);
+        if (wide) {
+            var placement = new LinearLayout.LayoutParams(0,-2,2);
+            placement.setMarginEnd(dp(8));
+            slot.addView(day, placement);
+            slot.addView(hour, new LinearLayout.LayoutParams(0,-2,1));
+        } else {
+            slot.addView(day, new LinearLayout.LayoutParams(-1,-2));
+            space(slot, 8);
+            slot.addView(hour, new LinearLayout.LayoutParams(-1,-2));
+        }
+        space(content, 16);
         hour.setOnClickListener(v -> selectTime(when,
                 () -> hour.setText(date(when.getTimeInMillis(), "HH:mm"))));
         EditText duration = number(content, "Длительность, мин", minutes);
@@ -357,6 +380,7 @@ public final class MainActivity extends Screen {
         label(event, title, 22, ink, true);
         space(event, 8);
         detail(event, R.drawable.ic_calendar, date(start, "d MMMM yyyy"), ink);
+        space(event, 10);
         detail(event, R.drawable.ic_clock, date(start, "HH:mm") + " — "
                 + date(end, sameDay ? "HH:mm" : "d MMMM, HH:mm") + " · " + minutes + " мин", ink);
         label(content, "Выберите напоминание и сохраните событие в календаре.", 15, muted, false);
@@ -453,7 +477,7 @@ public final class MainActivity extends Screen {
     }
 
     private EditText number(LinearLayout parent, String name, int value) {
-        label(parent, name, 14, ink, true);
+        fieldLabel(parent, name);
         EditText input = field(parent, name, 4, NUMBER);
         insetField(input);
         input.setText(Integer.toString(value));
