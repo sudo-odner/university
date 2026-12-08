@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Lab7" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#BFC1FF</item>
+        <item name="colorSecondary">#BFC1FF</item>
+        <item name="android:windowBackground">#171926</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
