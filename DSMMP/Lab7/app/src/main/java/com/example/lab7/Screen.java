@@ -36,10 +36,10 @@ abstract class Screen extends AppCompatActivity {
                 == Configuration.UI_MODE_NIGHT_YES;
         ink = Color.parseColor(night ? "#F1F1F5" : "#202530");
         muted = Color.parseColor(night ? "#BFC3CC" : "#505B69");
-        paper = Color.parseColor(night ? "#171926" : "#F2F3FA");
+        paper = Color.parseColor(night ? "#171926" : "#F3F3F8");
         surface = Color.parseColor(night ? "#222538" : "#FFFFFF");
-        accent = Color.parseColor(night ? "#BFC1FF" : "#454A91");
-        tint = Color.parseColor(night ? "#333656" : "#E5E6FA");
+        accent = Color.parseColor(night ? "#BFC1FF" : "#49478D");
+        tint = Color.parseColor(night ? "#333656" : "#E8E7FA");
         onAccent = night ? paper : Color.WHITE;
         danger = Color.parseColor(night ? "#FFB4AB" : "#9A352C");
         onDanger = night ? paper : Color.WHITE;
@@ -53,11 +53,11 @@ abstract class Screen extends AppCompatActivity {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         navigation = new LinearLayout(this);
-        navigation.setPadding(dp(12),dp(8),dp(12),dp(8));
-        var bar = round(surface, 0);
-        bar.setStroke(dp(1), paper);
-        navigation.setBackground(bar);
-        root.addView(navigation, new LinearLayout.LayoutParams(-1,-2));
+        navigation.setPadding(dp(5),dp(5),dp(5),dp(5));
+        navigation.setBackground(round(surface, 24));
+        var dock = new LinearLayout.LayoutParams(-1,-2);
+        dock.setMargins(dp(16), dp(4), dp(16), dp(6));
+        root.addView(navigation, dock);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             var safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             var ime = insets.getInsets(WindowInsetsCompat.Type.ime());
@@ -84,7 +84,7 @@ abstract class Screen extends AppCompatActivity {
             item.setMinimumHeight(dp(52));
             item.setPadding(dp(4),dp(6),dp(4),dp(6));
             item.setBackground(new android.graphics.drawable.RippleDrawable(
-                    ColorStateList.valueOf(tint), round(active ? paper : surface, 16), null));
+                    ColorStateList.valueOf(tint), round(active ? tint : surface, 19), null));
             item.setContentDescription(labels[i]);
             item.setSelected(active);
             item.setFocusable(true);
@@ -121,6 +121,73 @@ abstract class Screen extends AppCompatActivity {
         params.bottomMargin = dp(12);
         parent.addView(layout, params);
         return layout;
+    }
+
+    void section(LinearLayout parent, String title) {
+        space(parent, 8);
+        var heading = label(parent, title, 14, muted, true);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        space(parent, 8);
+    }
+
+    LinearLayout group(LinearLayout parent) {
+        var group = column();
+        group.setBackground(round(surface, 20));
+        group.setClipToOutline(true);
+        var params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(12);
+        parent.addView(group, params);
+        return group;
+    }
+
+    LinearLayout row(LinearLayout parent, boolean separated) {
+        if (separated) {
+            var line = new View(this);
+            line.setBackgroundColor(paper);
+            var rule = new LinearLayout.LayoutParams(-1, dp(1));
+            rule.setMarginStart(dp(16));
+            rule.setMarginEnd(dp(16));
+            parent.addView(line, rule);
+        }
+        var row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(60));
+        row.setPadding(dp(14), dp(10), dp(10), dp(10));
+        parent.addView(row, new LinearLayout.LayoutParams(-1,-2));
+        return row;
+    }
+
+    LinearLayout rowCopy(LinearLayout row, int icon, String title, String subtitle) {
+        var symbol = new ImageView(this);
+        symbol.setImageResource(icon);
+        symbol.setColorFilter(accent);
+        symbol.setPadding(dp(8),dp(8),dp(8),dp(8));
+        symbol.setBackground(round(tint, 12));
+        var placement = new LinearLayout.LayoutParams(dp(36),dp(36));
+        placement.setMarginEnd(dp(12));
+        row.addView(symbol, placement);
+        var copy = column();
+        row.addView(copy, new LinearLayout.LayoutParams(0,-2,1));
+        label(copy, title, 16, ink, true);
+        if (subtitle != null) {
+            space(copy, 4);
+            label(copy, subtitle, 13, muted, false);
+        }
+        return copy;
+    }
+
+    MaterialButton rowIcon(LinearLayout row, int icon, String description, boolean filled, Runnable click) {
+        var button = iconButton(button("", filled, click), icon);
+        button.setContentDescription(description);
+        button.setIconPadding(0);
+        button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        button.setPadding(0,0,0,0);
+        button.setMinimumWidth(0);
+        button.setMinWidth(0);
+        var params = new LinearLayout.LayoutParams(dp(48), dp(48));
+        params.setMarginStart(dp(4));
+        row.addView(button, params);
+        return button;
     }
 
     GradientDrawable round(int color, int radius) {
@@ -200,12 +267,6 @@ abstract class Screen extends AppCompatActivity {
     void fieldLabel(LinearLayout parent, String title) {
         label(parent, title, 14, ink, true);
         space(parent, 6);
-    }
-
-    void divider(LinearLayout parent) {
-        var rule = new View(this);
-        rule.setBackgroundColor(paper);
-        parent.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
     }
 
     void textAction(MaterialButton button) {

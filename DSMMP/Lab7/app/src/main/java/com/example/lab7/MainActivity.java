@@ -94,40 +94,38 @@ public final class MainActivity extends Screen {
             label(empty, "Начните с первой тренировки", 21, ink, true);
             label(empty, "Создайте тренировку и добавьте упражнения с подходами, повторениями и весом.", 15, muted, false);
         }
+        if (!all.isEmpty()) section(list, "Тренировки");
         for (int i = 0; i < Math.min(all.size(), model.workoutLimit); i++) {
             var session = all.get(i);
-            var block = card(list, i == 0);
-            label(block, session.workout.title, 23, ink, true);
-            space(block, 6);
-            detail(block, R.drawable.ic_calendar, date(session.workout.date, "d MMMM yyyy"), muted);
-            space(block, 8);
-            if (session.exercises.isEmpty()) label(block, "Пока без упражнений", 15, muted, false);
+            var group = group(list);
+            var header = row(group, false);
+            rowCopy(header, R.drawable.ic_weights, session.workout.title,
+                    date(session.workout.date, "d MMMM yyyy"));
+            textAction(rowIcon(header, R.drawable.ic_delete, "Удалить тренировку: " + session.workout.title,
+                    false, () -> confirm("Удалить тренировку?", session.workout.title,
+                            "Все упражнения этой тренировки будут удалены из журнала.",
+                            () -> model.removeWorkout(session.workout.id))));
+
             session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
             for (var exercise : session.exercises) {
-                divider(block);
-                var line = new LinearLayout(this);
-                line.setPadding(0,dp(8),0,dp(8));
-                line.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                var details = column();
-                label(details, exercise.name, 16, ink, true);
-                space(details, 5);
-                label(details, exercise.sets + " × " + exercise.reps + " · " + (exercise.grams == 0
+                var entry = row(group, true);
+                var contents = column();
+                entry.addView(contents, new LinearLayout.LayoutParams(0,-2,1));
+                label(contents, exercise.name, 16, ink, true);
+                space(contents, 5);
+                label(contents, exercise.sets + " × " + exercise.reps + "  ·  " + (exercise.grams == 0
                         ? "без доп. веса" : mass(exercise.grams) + " кг"), 14, muted, false);
-                line.addView(details, new LinearLayout.LayoutParams(0,-2,1));
-                var remove = iconButton(button("", false, () -> confirm("Удалить упражнение?", exercise.name,
-                        "Это упражнение будет удалено из тренировки.",
-                        () -> model.removeExercise(exercise.id))), R.drawable.ic_delete);
-                remove.setIconPadding(0);
-                remove.setPadding(0,0,0,0);
-                remove.setContentDescription("Удалить упражнение " + exercise.name);
-                line.addView(remove, new LinearLayout.LayoutParams(dp(52),-2));
-                block.addView(line);
+                textAction(rowIcon(entry, R.drawable.ic_delete, "Удалить упражнение " + exercise.name,
+                        false, () -> confirm("Удалить упражнение?", exercise.name,
+                                "Это упражнение будет удалено из тренировки.",
+                                () -> model.removeExercise(exercise.id))));
             }
-            iconButton(action(block, "Добавить упражнение", true, () -> newExercise(session.workout)),
+
+            var footer = row(group, true);
+            var add = iconButton(button("Добавить упражнение", false, () -> newExercise(session.workout)),
                     R.drawable.ic_add);
-            textAction(iconButton(action(block, "Удалить тренировку", false, () -> confirm("Удалить тренировку?",
-                    session.workout.title, "Все упражнения этой тренировки будут удалены из журнала.",
-                    () -> model.removeWorkout(session.workout.id))), R.drawable.ic_delete));
+            textAction(add);
+            footer.addView(add, new LinearLayout.LayoutParams(-1,-2));
         }
         if (all.size() > model.workoutLimit) action(list, "Показать ещё", false, () -> {
             model.workoutLimit += 20;
@@ -207,16 +205,17 @@ public final class MainActivity extends Screen {
 
     private void coach() {
         page("ИИ-тренер", "Техника упражнений и рекомендации по нагрузке");
-        var block = card(body, true);
-        label(block, "Задайте вопрос", 22, ink, true);
-        space(block, 12);
+        var block = card(body, false);
+        fieldLabel(block, "Вопрос тренеру");
         question = field(block, "Например, как удерживать спину в приседе?", 800,
                 TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        insetField(question);
         question.setMaxLines(5);
         question.setText(model.draft);
         history = new CheckBox(this);
         history.setText("Передать до 20 недавних записей журнала");
         history.setTextColor(ink);
+        history.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
         history.setMinHeight(dp(48));
         history.setChecked(model.includeHistory);
         block.addView(history);
@@ -239,16 +238,17 @@ public final class MainActivity extends Screen {
             }
             public void afterTextChanged(Editable s) {}
         });
-        space(block, 8);
-        coachFeedback = card(block, false);
+        iconButton(send, R.drawable.ic_send);
+        coachFeedback = column();
+        coachFeedback.setPadding(0,dp(12),0,0);
+        block.addView(coachFeedback);
         progress = new ProgressBar(this);
         progress.setContentDescription("Ожидаем ответ тренера");
         coachFeedback.addView(progress, new LinearLayout.LayoutParams(dp(25),dp(25)));
         status = label(coachFeedback, "", 15, ink, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         renderCoachState(model.coach.getValue());
-        label(body, "История диалога", 21, ink, true);
-        space(body, 8);
+        section(body, "История диалога");
         list = column();
         body.addView(list);
         observeChat();
@@ -280,16 +280,22 @@ public final class MainActivity extends Screen {
             if (all.isEmpty()) label(card(list, false), "Здесь появятся сохранённые ответы тренера.", 15, muted, false);
             for (int i = 0; i < Math.min(model.chatLimit, all.size()); i++) {
                 var pair = all.get(i);
-                var user = card(list, false);
+                var transcript = group(list);
+                var userRow = row(transcript, false);
+                var user = column();
+                userRow.addView(user, new LinearLayout.LayoutParams(-1,-2));
                 label(user, "Вы", 13, muted, true);
                 space(user, 6);
                 label(user, pair.question, 16, ink, false);
-                var reply = card(list, true);
-                detail(reply, R.drawable.ic_spark, "Рекомендация ИИ", accent);
-                space(reply, 6);
-                label(reply, pair.answer, 16, ink, false);
-                if (pair.nextTitle != null) action(reply, "Запланировать · " + pair.nextMinutes + " мин", false,
-                        () -> plan(pair.nextTitle, pair.nextMinutes));
+                var reply = row(transcript, true);
+                var copy = column();
+                reply.addView(copy, new LinearLayout.LayoutParams(-1,-2));
+                detail(copy, R.drawable.ic_spark, "Рекомендация ИИ", accent);
+                space(copy, 8);
+                label(copy, pair.answer, 16, ink, false);
+                if (pair.nextTitle != null) iconButton(
+                        action(copy, "Запланировать · " + pair.nextMinutes + " мин", false,
+                                () -> plan(pair.nextTitle, pair.nextMinutes)), R.drawable.ic_calendar);
             }
             if (all.size() > model.chatLimit) action(list, "Более ранние ответы", false, () -> {
                 model.chatLimit += 10;
@@ -300,13 +306,10 @@ public final class MainActivity extends Screen {
 
     private void planning() {
         page("Календарь", "План следующей тренировки");
-        var block = card(body, true);
-        label(block, "Следующая тренировка", 22, ink, true);
-        space(block, 8);
-        detail(block, R.drawable.ic_calendar, "Выберите день и время", muted);
-        detail(block, R.drawable.ic_clock, "Настройте напоминание при сохранении", muted);
-        space(block, 10);
-        iconButton(action(block, "Запланировать тренировку", true, () -> plan("Тренировка", 45)),
+        var group = group(body);
+        rowCopy(row(group, false), R.drawable.ic_calendar, "Дата и время", "Выбираются при планировании");
+        rowCopy(row(group, true), R.drawable.ic_clock, "Напоминание", "Настраивается в системном календаре");
+        iconButton(action(body, "Запланировать тренировку", true, () -> plan("Тренировка", 45)),
                 R.drawable.ic_calendar);
     }
 
