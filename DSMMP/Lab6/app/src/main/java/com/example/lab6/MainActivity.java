@@ -264,7 +264,9 @@ public final class MainActivity extends Screen {
         for (var item : progress) {
             var block = card(list, item.today == 1);
             label(block, item.name, 21, ink, true);
+            space(block, 6);
             label(block, item.category + " · " + percent(item) + "% за " + model.period + " дн.", 14, muted, false);
+            space(block, 8);
             HabitModel.Streak streak = streaks.get(item.id);
             if (streak != null) {
                 label(block, "Серия " + streak.current + " · Рекорд " + streak.best + " дн.", 15, ink, true);
@@ -277,7 +279,7 @@ public final class MainActivity extends Screen {
             else
                 iconButton(action(block, "Выполнено сегодня", false,
                         () -> confirmUndo(item.id, item.name, today)), R.drawable.ic_check);
-            iconButton(action(block, "Выбрать дату", false, () -> pickDay(item)), R.drawable.ic_calendar);
+            textAction(iconButton(action(block, "Выбрать дату", false, () -> pickDay(item)), R.drawable.ic_calendar));
         }
     }
 
@@ -328,13 +330,12 @@ public final class MainActivity extends Screen {
 
     private void addHabit() {
         var content = dialogBody();
-        label(content, "Название", 14, ink, true);
+        fieldLabel(content, "Название");
         var name = field(content, "Например, прогулка", 80, android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         name.setSingleLine(true);
         insetField(name);
-        space(content, 8);
-        label(content, "Категория", 14, ink, true);
+        fieldLabel(content, "Категория");
         int[] selected = {Math.max(0, Arrays.asList(CATEGORIES).indexOf(model.lastCategory))};
         chips(content, CATEGORIES, selected[0], i -> selected[0] = i);
         panel(R.drawable.ic_add, "Новая привычка", content, "Отмена", "Добавить", false, () -> {
@@ -375,6 +376,7 @@ public final class MainActivity extends Screen {
         var content = dialogBody();
         var recap = card(content, true);
         label(recap, name, 18, ink, true);
+        space(recap, 8);
         detail(recap, R.drawable.ic_calendar, Days.display(day), muted);
         panel(R.drawable.ic_undo, "Снять отметку?", content, "Оставить", "Снять отметку", true, () -> {
             model.undo(id, day);
@@ -388,7 +390,7 @@ public final class MainActivity extends Screen {
         var content = dialogBody();
         var options = column();
         content.addView(options);
-        space(content, 10);
+        space(content, 12);
         var explanation = card(content, true);
         var summary = detail(explanation, R.drawable.ic_alert, retentionSummary(current), ink);
         chips(options, new String[]{"Бессрочно", "30 дней", "90 дней", "365 дней"}, selection[0], i -> {
@@ -414,6 +416,7 @@ public final class MainActivity extends Screen {
         int days = prefs.getInt("days", 0);
         var block = card(body, true);
         label(block, "Автоочистка отметок", 22, ink, true);
+        space(block, 8);
         label(block, days == 0 ? "Выключена · отметки хранятся бессрочно" : "Текущий срок · " + days + " дней", 16, accent, true);
         space(block, 10);
         detail(block, R.drawable.ic_history, "Предупреждение минимум за сутки", muted);
@@ -423,6 +426,7 @@ public final class MainActivity extends Screen {
         if (pending != Long.MIN_VALUE)
             label(block, "Объявлено удаление отметок раньше " + Days.display(pending), 15, ink, true);
         if (!CleanupWorker.canNotify(this)) {
+            space(block, 12);
             label(block, "Уведомления об очистке отключены", 15, ink, true);
             action(block, "Настроить уведомления", false, () -> {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -438,6 +442,7 @@ public final class MainActivity extends Screen {
         action(block, "Изменить срок", true, () -> retention(days));
         var archive = card(body, false);
         label(archive, "Резервная копия истории", 20, ink, true);
+        space(archive, 8);
         label(archive, "В CSV попадут все сохранённые отметки.", 15, muted, false);
         action(archive, "Сохранить и поделиться CSV", false, () -> export.launch("rhythm-" + Days.iso(today) + ".csv"));
     }

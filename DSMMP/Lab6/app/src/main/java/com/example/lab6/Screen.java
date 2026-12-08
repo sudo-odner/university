@@ -53,8 +53,10 @@ abstract class Screen extends AppCompatActivity {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         navigation = new LinearLayout(this);
-        navigation.setPadding(dp(10),dp(5),dp(10),dp(5));
-        navigation.setBackgroundColor(surface);
+        navigation.setPadding(dp(12),dp(8),dp(12),dp(8));
+        var bar = round(surface, 0);
+        bar.setStroke(dp(1), paper);
+        navigation.setBackground(bar);
         root.addView(navigation, new LinearLayout.LayoutParams(-1,-2));
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             var safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -70,22 +72,34 @@ abstract class Screen extends AppCompatActivity {
         body.removeAllViews();
         navigation.removeAllViews();
         label(body, title, 32, ink, true);
+        space(body, 6);
         label(body, subtitle, 15, muted, false);
-        space(body, 18);
+        space(body, 20);
         String[] labels = tabs();
         for (int i = 0; i < labels.length; i++) {
             int page = i;
-            MaterialButton item = button(labels[i], i == tab, () -> open(page));
-            item.setIconResource(tabIcons()[i]);
-            item.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
-            item.setIconTint(ColorStateList.valueOf(i == tab ? onAccent : accent));
-            item.setIconSize(dp(19));
-            item.setIconPadding(dp(3));
-            item.setTextSize(12);
-            item.setPadding(dp(4),0,dp(4),0);
-            item.setSelected(i == tab);
+            boolean active = i == tab;
+            var item = column();
+            item.setGravity(Gravity.CENTER);
+            item.setMinimumHeight(dp(52));
+            item.setPadding(dp(4),dp(6),dp(4),dp(6));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(tint), round(active ? paper : surface, 16), null));
+            item.setContentDescription(labels[i]);
+            item.setSelected(active);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> open(page));
+            int color = active ? accent : muted;
+            var symbol = new ImageView(this);
+            symbol.setImageResource(tabIcons()[i]);
+            symbol.setColorFilter(color);
+            item.addView(symbol, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            space(item, 4);
+            var caption = label(item, labels[i], 12, color, active);
+            caption.setGravity(Gravity.CENTER);
+            caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             var params = new LinearLayout.LayoutParams(0,-2,1);
-            params.setMargins(dp(2), 0, dp(2), 0);
+            params.setMargins(dp(3), 0, dp(3), 0);
             navigation.addView(item, params);
         }
         scroll.scrollTo(0, 0);
@@ -102,9 +116,9 @@ abstract class Screen extends AppCompatActivity {
     LinearLayout card(LinearLayout parent, boolean highlighted) {
         LinearLayout layout = column();
         layout.setBackground(round(highlighted ? tint : surface, 20));
-        layout.setPadding(dp(16),dp(13),dp(16),dp(13));
+        layout.setPadding(dp(16),dp(16),dp(16),dp(16));
         var params = new LinearLayout.LayoutParams(-1,-2);
-        params.bottomMargin = dp(10);
+        params.bottomMargin = dp(12);
         parent.addView(layout, params);
         return layout;
     }
@@ -120,6 +134,7 @@ abstract class Screen extends AppCompatActivity {
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
+        text.setIncludeFontPadding(false);
         text.setLineSpacing(dp(2), 1);
         text.setTextColor(color);
         if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -139,7 +154,10 @@ abstract class Screen extends AppCompatActivity {
         button.setLetterSpacing(0.01f);
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
-        button.setCornerRadius(dp(16));
+        button.setCornerRadius(dp(14));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setPaddingRelative(dp(12), dp(10), dp(12), dp(10));
         int[][] states = {{-android.R.attr.state_enabled}, {}};
         button.setBackgroundTintList(new ColorStateList(states, new int[]{surface, filled ? accent : tint}));
         button.setTextColor(new ColorStateList(states, new int[]{muted, filled ? onAccent : accent}));
@@ -149,7 +167,9 @@ abstract class Screen extends AppCompatActivity {
 
     MaterialButton action(LinearLayout parent, String title, boolean filled, Runnable click) {
         MaterialButton button = button(title, filled, click);
-        parent.addView(button, new LinearLayout.LayoutParams(-1,-2));
+        var params = new LinearLayout.LayoutParams(-1,-2);
+        params.topMargin = dp(8);
+        parent.addView(button, params);
         return button;
     }
 
@@ -164,7 +184,7 @@ abstract class Screen extends AppCompatActivity {
         input.setPadding(dp(13),dp(11),dp(13),dp(11));
         input.setMinHeight(dp(48));
         var params = new LinearLayout.LayoutParams(-1,-2);
-        params.bottomMargin = dp(8);
+        params.bottomMargin = dp(12);
         parent.addView(input,params);
         return input;
     }
@@ -175,6 +195,15 @@ abstract class Screen extends AppCompatActivity {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconTint(button.getTextColors());
         return button;
+    }
+
+    void fieldLabel(LinearLayout parent, String title) {
+        label(parent, title, 14, ink, true);
+        space(parent, 6);
+    }
+
+    void textAction(MaterialButton button) {
+        button.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
     }
 
     LinearLayout dialogBody() { return column(); }
@@ -206,35 +235,60 @@ abstract class Screen extends AppCompatActivity {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         var wrapper = new ScrollView(this);
-        wrapper.setBackground(round(surface, 32));
+        wrapper.setBackground(round(surface, 24));
         wrapper.setClipToOutline(true);
         var inner = column();
-        inner.setPadding(dp(22),dp(20),dp(22),dp(14));
+        inner.setPadding(dp(20),dp(20),dp(20),dp(20));
         inner.setFocusableInTouchMode(true);
         wrapper.addView(inner);
 
+        var header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        inner.addView(header, new LinearLayout.LayoutParams(-1,-2));
         var badge = new ImageView(this);
         badge.setImageResource(icon);
         badge.setColorFilter(destructive ? danger : accent);
-        badge.setPadding(dp(10), dp(10), dp(10), dp(10));
-        badge.setBackground(round(paper, 14));
-        inner.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        space(inner, 9);
-        var heading = label(inner, title, 25, ink, true);
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setBackground(round(paper, 12));
+        var iconSpace = new LinearLayout.LayoutParams(dp(36), dp(36));
+        iconSpace.setMarginEnd(dp(12));
+        header.addView(badge, iconSpace);
+        var heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(22);
+        heading.setTextColor(ink);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setIncludeFontPadding(false);
         ViewCompat.setAccessibilityHeading(heading, true);
-        space(inner, 13);
+        header.addView(heading, new LinearLayout.LayoutParams(0,-2,1));
+        space(inner, 20);
         inner.addView(content, new LinearLayout.LayoutParams(-1,-2));
-        space(inner, 10);
+        space(inner, 16);
 
-        var primary = action(inner, positive, true, () -> {
+        var footer = new LinearLayout(this);
+        var config = getResources().getConfiguration();
+        boolean stacked = config.screenWidthDp < 365 || config.fontScale > 1.25f;
+        footer.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        inner.addView(footer, new LinearLayout.LayoutParams(-1,-2));
+        var primary = button(positive, true, () -> {
             if (save.getAsBoolean()) dialog.dismiss();
         });
         if (destructive) {
             primary.setBackgroundTintList(ColorStateList.valueOf(danger));
             primary.setTextColor(onDanger);
         }
-        var cancel = action(inner, secondary, false, dialog::dismiss);
-        cancel.setBackgroundTintList(ColorStateList.valueOf(surface));
+        var cancel = button(secondary, false, dialog::dismiss);
+        textAction(cancel);
+        if (stacked) {
+            footer.addView(primary, new LinearLayout.LayoutParams(-1,-2));
+            space(footer, 8);
+            footer.addView(cancel, new LinearLayout.LayoutParams(-1,-2));
+        } else {
+            var left = new LinearLayout.LayoutParams(0,-2,1);
+            left.setMarginEnd(dp(12));
+            footer.addView(cancel, left);
+            footer.addView(primary, new LinearLayout.LayoutParams(0,-2,2));
+        }
         ViewCompat.setAccessibilityPaneTitle(wrapper, title);
         dialog.setContentView(wrapper);
         dialog.setOnDismissListener(d -> activePanels.remove(dialog));
@@ -245,9 +299,12 @@ abstract class Screen extends AppCompatActivity {
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(0.40f);
         window.setGravity(Gravity.BOTTOM);
+        var frame = window.getAttributes();
+        frame.y = dp(8);
+        window.setAttributes(frame);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-        int width = Math.min(dp(520), getResources().getDisplayMetrics().widthPixels - dp(28));
+        int width = Math.min(dp(520), getResources().getDisplayMetrics().widthPixels - dp(32));
         window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
         inner.requestFocus();
         return dialog;
