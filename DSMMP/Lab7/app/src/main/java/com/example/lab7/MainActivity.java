@@ -1,6 +1,6 @@
 package com.example.lab7;
 
-import android.app.DatePickerDialog;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.os.Bundle;
@@ -12,7 +12,6 @@ import android.view.View;
 import android.widget.*;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -29,6 +28,7 @@ public final class MainActivity extends Screen {
     private CheckBox history;
     private TextView status;
     private ProgressBar progress;
+    private LinearLayout coachFeedback;
     private com.google.android.material.button.MaterialButton send;
     private boolean updatingQuestion;
 
@@ -57,6 +57,8 @@ public final class MainActivity extends Screen {
 
     @Override String[] tabs() { return new String[]{"Журнал","ИИ-тренер","Календарь"}; }
 
+    @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_calendar}; }
+
     @Override void open(int index) {
         if (rows != null) rows.removeObservers(this);
         rows = null;
@@ -71,7 +73,7 @@ public final class MainActivity extends Screen {
 
     private void journal() {
         page("Темп", "Журнал тренировок");
-        action(body, "+ Новая тренировка", true, this::newWorkout);
+        iconButton(action(body, "Новая тренировка", true, this::newWorkout), R.drawable.ic_add);
         space(body, 12);
         list = column();
         body.addView(list);
@@ -96,7 +98,8 @@ public final class MainActivity extends Screen {
             var session = all.get(i);
             var block = card(list, i == 0);
             label(block, session.workout.title, 23, ink, true);
-            label(block, date(session.workout.date, "d MMMM yyyy"), 14, muted, false);
+            detail(block, R.drawable.ic_calendar, date(session.workout.date, "d MMMM yyyy"), muted);
+            space(block, 8);
             if (session.exercises.isEmpty()) label(block, "Пока без упражнений", 15, muted, false);
             session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
             for (var exercise : session.exercises) {
@@ -107,16 +110,20 @@ public final class MainActivity extends Screen {
                 label(details, exercise.sets + " × " + exercise.reps + " · " + (exercise.grams == 0
                         ? "без доп. веса" : mass(exercise.grams) + " кг"), 14, muted, false);
                 line.addView(details, new LinearLayout.LayoutParams(0,-2,1));
-                var remove = button("×", false, () -> confirm("Удалить упражнение?", exercise.name,
-                        () -> model.removeExercise(exercise.id)));
+                var remove = iconButton(button("", false, () -> confirm("Удалить упражнение?", exercise.name,
+                        "Это упражнение будет удалено из тренировки.",
+                        () -> model.removeExercise(exercise.id))), R.drawable.ic_delete);
+                remove.setIconPadding(0);
+                remove.setPadding(0,0,0,0);
                 remove.setContentDescription("Удалить упражнение " + exercise.name);
                 line.addView(remove, new LinearLayout.LayoutParams(dp(52),-2));
                 block.addView(line);
             }
-            action(block, "+ Упражнение", true, () -> newExercise(session.workout.id));
-            action(block, "Удалить тренировку", false, () -> confirm("Удалить тренировку?",
-                    "Будут удалены «" + session.workout.title + "» и все её упражнения.",
-                    () -> model.removeWorkout(session.workout.id)));
+            iconButton(action(block, "Добавить упражнение", true, () -> newExercise(session.workout)),
+                    R.drawable.ic_add);
+            iconButton(action(block, "Удалить тренировку", false, () -> confirm("Удалить тренировку?",
+                    session.workout.title, "Все упражнения этой тренировки будут удалены из журнала.",
+                    () -> model.removeWorkout(session.workout.id))), R.drawable.ic_delete);
         }
         if (all.size() > model.workoutLimit) action(list, "Показать ещё", false, () -> {
             model.workoutLimit += 20;
@@ -126,15 +133,19 @@ public final class MainActivity extends Screen {
 
     private void newWorkout() {
         var content = dialogBody();
+        label(content, "Название", 14, ink, true);
         EditText title = field(content, "Название тренировки", 80, TEXT);
+        insetField(title);
         title.setSingleLine(true);
         title.setText("Тренировка");
         title.selectAll();
         var when = Calendar.getInstance();
-        var pick = action(content, date(when.getTimeInMillis(), "d MMMM yyyy"), false, () -> {});
+        label(content, "Дата тренировки", 14, ink, true);
+        var pick = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
+                false, () -> {}), R.drawable.ic_calendar);
         pick.setOnClickListener(view -> selectDate(when, false,
                 () -> pick.setText(date(when.getTimeInMillis(), "d MMMM yyyy"))));
-        dialog("Новая тренировка", content, "Сохранить", () -> {
+        panel(R.drawable.ic_weights, "Новая тренировка", content, "Отмена", "Сохранить", false, () -> {
             String name = title.getText().toString().trim();
             if (name.isEmpty()) {
                 title.setError("Укажите название");
@@ -145,18 +156,31 @@ public final class MainActivity extends Screen {
         });
     }
 
-    private void newExercise(long id) {
+    private void newExercise(TrainingStore.Workout workout) {
         var content = dialogBody();
-        label(content, "Упражнение", 14, muted, true);
+        detail(content, R.drawable.ic_weights, workout.title, accent);
+        space(content, 10);
+        label(content, "Упражнение", 14, ink, true);
         EditText name = field(content, "Например, жим гантелей", 80, TEXT);
         name.setSingleLine(true);
         name.setText(model.lastExercise);
-        EditText sets = number(content, "Подходы", model.lastSets);
-        EditText reps = number(content, "Повторения в подходе", model.lastReps);
-        label(content, "Дополнительный вес, кг (0 — без веса)", 14, muted, true);
+        insetField(name);
+        var load = new LinearLayout(this);
+        var setsColumn = column();
+        var repsColumn = column();
+        var left = new LinearLayout.LayoutParams(0,-2,1);
+        left.setMarginEnd(dp(10));
+        load.addView(setsColumn, left);
+        load.addView(repsColumn, new LinearLayout.LayoutParams(0,-2,1));
+        content.addView(load);
+        EditText sets = number(setsColumn, "Подходы", model.lastSets);
+        EditText reps = number(repsColumn, "Повторения", model.lastReps);
+        label(content, "Дополнительный вес, кг", 14, ink, true);
         EditText weight = field(content, "0", 9, NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        insetField(weight);
         weight.setText(mass(model.lastGrams).replace(',', '.'));
-        dialog("Добавить упражнение", content, "Записать", () -> {
+        label(content, "0 кг — упражнение без отягощения", 13, muted, false);
+        panel(R.drawable.ic_add, "Добавить упражнение", content, "Отмена", "Записать", false, () -> {
             if (name.getText().toString().trim().isEmpty()) {
                 name.setError("Укажите упражнение");
                 return false;
@@ -168,7 +192,7 @@ public final class MainActivity extends Screen {
                 String decimal = weight.getText().toString().trim().replace(',', '.');
                 int grams = new BigDecimal(decimal).movePointRight(3).intValueExact();
                 if (grams < 0 || grams > 1_000_000) throw new ArithmeticException();
-                model.addExercise(id, name.getText().toString().trim(), s, r, grams);
+                model.addExercise(workout.id, name.getText().toString().trim(), s, r, grams);
                 return true;
             } catch (IllegalArgumentException | ArithmeticException invalid) {
                 weight.setError("От 0 до 1000 кг, до трёх знаков после запятой");
@@ -210,12 +234,11 @@ public final class MainActivity extends Screen {
             }
             public void afterTextChanged(Editable s) {}
         });
+        coachFeedback = card(block, false);
         progress = new ProgressBar(this);
         progress.setContentDescription("Ожидаем ответ тренера");
-        var params = new LinearLayout.LayoutParams(dp(30),dp(30));
-        params.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        block.addView(progress, params);
-        status = label(block, "", 15, ink, false);
+        coachFeedback.addView(progress, new LinearLayout.LayoutParams(dp(25),dp(25)));
+        status = label(coachFeedback, "", 15, ink, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         renderCoachState(model.coach.getValue());
         label(body, "История диалога", 21, ink, true);
@@ -237,7 +260,8 @@ public final class MainActivity extends Screen {
         send.setEnabled(!state.loading() && !model.draft.trim().isEmpty());
         send.setText(state.error() == null ? "Отправить вопрос" : "Повторить запрос");
         progress.setVisibility(state.loading() ? View.VISIBLE : View.GONE);
-        status.setVisibility(state.loading() || state.error() != null ? View.VISIBLE : View.GONE);
+        coachFeedback.setVisibility(state.loading() || state.error() != null ? View.VISIBLE : View.GONE);
+        status.setTextColor(state.error() == null ? ink : danger);
         status.setText(state.loading() ? "Тренер готовит ответ…" : state.error());
     }
 
@@ -254,7 +278,8 @@ public final class MainActivity extends Screen {
                 label(user, "Вы", 13, muted, true);
                 label(user, pair.question, 16, ink, false);
                 var reply = card(list, true);
-                label(reply, "Рекомендация ИИ", 14, accent, true);
+                detail(reply, R.drawable.ic_spark, "Рекомендация ИИ", accent);
+                space(reply, 6);
                 label(reply, pair.answer, 16, ink, false);
                 if (pair.nextTitle != null) action(reply, "Запланировать · " + pair.nextMinutes + " мин", false,
                         () -> plan(pair.nextTitle, pair.nextMinutes));
@@ -270,8 +295,12 @@ public final class MainActivity extends Screen {
         page("Календарь", "План следующей тренировки");
         var block = card(body, true);
         label(block, "Следующая тренировка", 22, ink, true);
-        label(block, "Выберите дату и длительность. Затем проверьте событие и настройте напоминание в календаре.", 16, muted, false);
-        action(block, "Запланировать тренировку", true, () -> plan("Тренировка", 45));
+        space(block, 8);
+        detail(block, R.drawable.ic_calendar, "Выберите день и время", muted);
+        detail(block, R.drawable.ic_clock, "Настройте напоминание при сохранении", muted);
+        space(block, 10);
+        iconButton(action(block, "Запланировать тренировку", true, () -> plan("Тренировка", 45)),
+                R.drawable.ic_calendar);
     }
 
     private void plan(String suggestedTitle, int minutes) {
@@ -280,22 +309,27 @@ public final class MainActivity extends Screen {
         EditText title = field(content, "Тренировка", 80, TEXT);
         title.setSingleLine(true);
         title.setText(suggestedTitle);
-        EditText duration = number(content, "Длительность, мин", minutes);
+        insetField(title);
         var when = Calendar.getInstance();
         when.add(Calendar.DAY_OF_MONTH, 1);
         when.set(Calendar.HOUR_OF_DAY, 18);
         when.set(Calendar.MINUTE, 0);
         when.set(Calendar.SECOND, 0);
         when.set(Calendar.MILLISECOND, 0);
-        var day = action(content, date(when.getTimeInMillis(), "d MMMM yyyy"), false, () -> {});
+        label(content, "Начало", 14, ink, true);
+        var day = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
+                false, () -> {}), R.drawable.ic_calendar);
         day.setOnClickListener(v -> selectDate(when, true,
                 () -> day.setText(date(when.getTimeInMillis(), "d MMMM yyyy"))));
-        var hour = action(content, "18:00", false, () -> {});
-        hour.setOnClickListener(v -> new android.app.TimePickerDialog(this, (view, h, m) -> {
-            setLocalTime(when, h, m);
-            hour.setText(date(when.getTimeInMillis(), "HH:mm"));
-        }, when.get(Calendar.HOUR_OF_DAY), when.get(Calendar.MINUTE), true).show());
-        dialog("Запланировать тренировку", content, "Предпросмотр", () -> {
+        var hour = iconButton(action(content, "18:00", false, () -> {}), R.drawable.ic_clock);
+        hour.setOnClickListener(v -> selectTime(when,
+                () -> hour.setText(date(when.getTimeInMillis(), "HH:mm"))));
+        EditText duration = number(content, "Длительность, мин", minutes);
+        var error = label(content, "", 14, danger, true);
+        error.setVisibility(View.GONE);
+        var form = new Dialog[1];
+        form[0] = panel(R.drawable.ic_calendar, "План тренировки", content, "Отмена", "Предпросмотр",
+                false, () -> {
             String name = title.getText().toString().trim();
             if (name.isEmpty()) {
                 title.setError("Укажите название события");
@@ -305,60 +339,123 @@ public final class MainActivity extends Screen {
             if (minutesChosen < 0) return false;
             long start = when.getTimeInMillis();
             if (start <= System.currentTimeMillis()) {
-                toast("Выберите время в будущем");
+                error.setText("Выберите время в будущем");
+                error.setVisibility(View.VISIBLE);
                 return false;
             }
-            preview(name, start, minutesChosen);
+            error.setVisibility(View.GONE);
+            preview(name, start, minutesChosen, form[0]);
+            return false;
+        });
+    }
+
+    private void preview(String title, long start, int minutes, Dialog form) {
+        long end = start + minutes * 60_000L;
+        boolean sameDay = date(start, "yyyyMMdd").equals(date(end, "yyyyMMdd"));
+        var content = dialogBody();
+        var event = card(content, true);
+        label(event, title, 22, ink, true);
+        space(event, 8);
+        detail(event, R.drawable.ic_calendar, date(start, "d MMMM yyyy"), ink);
+        detail(event, R.drawable.ic_clock, date(start, "HH:mm") + " — "
+                + date(end, sameDay ? "HH:mm" : "d MMMM, HH:mm") + " · " + minutes + " мин", ink);
+        label(content, "Выберите напоминание и сохраните событие в календаре.", 15, muted, false);
+        var error = label(content, "", 14, danger, true);
+        error.setVisibility(View.GONE);
+        form.hide();
+        var preview = panel(R.drawable.ic_calendar, "Проверьте событие", content, "Изменить", "Открыть календарь",
+                false, () -> {
+            if (start <= System.currentTimeMillis()) {
+                error.setText("Это время уже прошло. Нажмите «Изменить» и выберите новое.");
+                error.setVisibility(View.VISIBLE);
+                return false;
+            }
+            var intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, title)
+                    .putExtra(CalendarContract.Events.DESCRIPTION, "Тренировка из журнала «Темп»")
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+                    .putExtra(CalendarContract.Events.HAS_ALARM, true);
+            try {
+                startActivity(intent);
+                form.dismiss();
+                return true;
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                error.setText("Не удалось открыть приложение календаря.");
+                error.setVisibility(View.VISIBLE);
+                return false;
+            }
+        });
+        afterPanelDismiss(preview, () -> {
+            if (form.getWindow().getDecorView().isAttachedToWindow()) form.show();
+        });
+    }
+
+    private void selectTime(Calendar when, Runnable changed) {
+        var content = dialogBody();
+        var fields = new LinearLayout(this);
+        var hours = column();
+        var minutes = column();
+        var placement = new LinearLayout.LayoutParams(0,-2,1);
+        placement.setMarginEnd(dp(10));
+        fields.addView(hours, placement);
+        fields.addView(minutes, new LinearLayout.LayoutParams(0,-2,1));
+        content.addView(fields);
+        var hour = number(hours, "Часы", when.get(Calendar.HOUR_OF_DAY));
+        var minute = number(minutes, "Минуты", when.get(Calendar.MINUTE));
+        minute.setText(String.format(Locale.ROOT, "%02d", when.get(Calendar.MINUTE)));
+        var error = label(content, "", 14, danger, true);
+        panel(R.drawable.ic_clock, "Время начала", content, "Отмена", "Выбрать", false, () -> {
+            int h = bounded(hour, 0, 23);
+            int m = bounded(minute, 0, 59);
+            if (h < 0 || m < 0) return false;
+            if (!setLocalTime(when, h, m)) {
+                error.setText("Это время пропущено при переводе часов.");
+                return false;
+            }
+            changed.run();
             return true;
         });
     }
 
-    private void preview(String title, long start, int minutes) {
-        long end = start + minutes * 60_000L;
-        String info = title + "\n" + date(start, "d MMMM yyyy, HH:mm") + " — "
-                + date(end, date(start, "yyyyMMdd").equals(date(end, "yyyyMMdd")) ? "HH:mm" : "d MMMM, HH:mm")
-                + "\n\nВ календаре проверьте напоминание и нажмите «Сохранить».";
-        new MaterialAlertDialogBuilder(this).setTitle("Проверьте событие").setMessage(info)
-                .setNegativeButton("Отмена", null).setPositiveButton("Открыть календарь", (d, w) -> {
-                    if (start <= System.currentTimeMillis()) {
-                        toast("Это время уже прошло. Выберите новое.");
-                        return;
-                    }
-                    var intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                            .putExtra(CalendarContract.Events.TITLE, title)
-                            .putExtra(CalendarContract.Events.DESCRIPTION, "Тренировка из журнала «Темп»")
-                            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
-                            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
-                            .putExtra(CalendarContract.Events.HAS_ALARM, true);
-                    try { startActivity(intent); }
-                    catch (ActivityNotFoundException | SecurityException unavailable) {
-                        toast("Не найден календарь, который умеет создавать события.");
-                    }
-                }).show();
-    }
-
-    private void setLocalTime(Calendar when, int hour, int minute) {
+    private boolean setLocalTime(Calendar when, int hour, int minute) {
         Calendar candidate = (Calendar) when.clone();
         candidate.setLenient(false);
         candidate.set(Calendar.HOUR_OF_DAY, hour);
         candidate.set(Calendar.MINUTE, minute);
-        try { when.setTimeInMillis(candidate.getTimeInMillis()); }
-        catch (IllegalArgumentException invalid) { toast("Это местное время пропущено при переводе часов."); }
+        try {
+            when.setTimeInMillis(candidate.getTimeInMillis());
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     private void selectDate(Calendar when, boolean future, Runnable changed) {
-        var picker = new DatePickerDialog(this, (v, y, m, d) -> {
-            when.set(y, m, d);
+        var content = dialogBody();
+        var now = Calendar.getInstance();
+        var picker = new DayGrid(this, when, future ? now : null, future ? null : now);
+        content.addView(picker);
+        var error = label(content, "", 14, danger, true);
+        panel(R.drawable.ic_calendar, "Дата тренировки", content, "Отмена", "Выбрать", false, () -> {
+            var chosen = picker.selection();
+            var candidate = (Calendar) when.clone();
+            candidate.setLenient(false);
+            candidate.set(chosen.get(Calendar.YEAR), chosen.get(Calendar.MONTH), chosen.get(Calendar.DAY_OF_MONTH));
+            try { when.setTimeInMillis(candidate.getTimeInMillis()); }
+            catch (IllegalArgumentException invalid) {
+                error.setText("В этот день выбранное время пропущено. Сначала измените время.");
+                return false;
+            }
             changed.run();
-        }, when.get(Calendar.YEAR), when.get(Calendar.MONTH), when.get(Calendar.DAY_OF_MONTH));
-        if (future) picker.getDatePicker().setMinDate(System.currentTimeMillis());
-        else picker.getDatePicker().setMaxDate(System.currentTimeMillis());
-        picker.show();
+            return true;
+        });
     }
 
     private EditText number(LinearLayout parent, String name, int value) {
-        label(parent, name, 14, muted, true);
+        label(parent, name, 14, ink, true);
         EditText input = field(parent, name, 4, NUMBER);
+        insetField(input);
         input.setText(Integer.toString(value));
         return input;
     }
@@ -374,10 +471,16 @@ public final class MainActivity extends Screen {
         return -1;
     }
 
-    private void confirm(String title, String detail, Runnable confirmed) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(detail)
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Удалить", (d, w) -> confirmed.run()).show();
+    private void confirm(String title, String name, String consequence, Runnable confirmed) {
+        var content = dialogBody();
+        var recap = card(content, true);
+        label(recap, name, 18, ink, true);
+        space(recap, 4);
+        label(recap, consequence, 15, muted, false);
+        panel(R.drawable.ic_delete, title, content, "Оставить", "Удалить", true, () -> {
+            confirmed.run();
+            return true;
+        });
     }
 
     private static String date(long value, String pattern) {
