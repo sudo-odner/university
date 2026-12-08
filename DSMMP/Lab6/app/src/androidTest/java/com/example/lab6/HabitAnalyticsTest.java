@@ -64,6 +64,25 @@ public class HabitAnalyticsTest {
         }
     }
 
+    @Test public void demoCreatesExactlyTenThousandMarksAndCanBeReset() throws Exception {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var db = Room.inMemoryDatabaseBuilder(context, HabitStore.Database.class).build();
+        try {
+            long today = Days.today();
+            DemoData.replace(db, today);
+            assertEquals(10_000, db.data().expired(today + 1));
+            var search = HabitRepository.pattern("ПРОГУЛКА");
+            assertEquals(1, read(db.data().progress(today - 29, today, search, "Здоровье", 0)).size());
+            assertEquals(41, read(db.data().history(search, "Здоровье", 41)).size());
+            DemoData.replace(db, today);
+            assertEquals(10_000, db.data().expired(today + 1));
+            db.data().deleteHabits();
+            assertEquals(0, db.data().expired(today + 1));
+        } finally {
+            db.close();
+        }
+    }
+
     private long add(HabitStore.Data data, String name, String category, long created) {
         var habit = new HabitStore.Habit();
         habit.name = name;

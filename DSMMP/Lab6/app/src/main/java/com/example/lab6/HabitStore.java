@@ -10,12 +10,18 @@ import java.util.concurrent.ExecutorService;
 
 final class HabitStore {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
-    private static Database instance;
+    private static Database instance, demoInstance;
 
     static synchronized Database db(Context context) {
         if (instance == null) instance = Room.databaseBuilder(context.getApplicationContext(),
                 Database.class, "rhythm.db").build();
         return instance;
+    }
+
+    static synchronized Database demoDb(Context context) {
+        if (demoInstance == null) demoInstance = Room.databaseBuilder(context.getApplicationContext(),
+                Database.class, "rhythm-demo.db").build();
+        return demoInstance;
     }
 
     @Entity(indices = {@Index(value = "searchName", unique = true), @Index("category")})
@@ -61,6 +67,8 @@ final class HabitStore {
     interface Data {
         @Insert(onConflict = OnConflictStrategy.IGNORE) long add(Habit habit);
         @Insert(onConflict = OnConflictStrategy.IGNORE) long add(Mark mark);
+        @Insert void addMarks(List<Mark> marks);
+        @Query("DELETE FROM Habit") void deleteHabits();
         @Query("DELETE FROM Mark WHERE habitId=:id AND day=:day") int undo(long id, long day);
 
         @Query("""

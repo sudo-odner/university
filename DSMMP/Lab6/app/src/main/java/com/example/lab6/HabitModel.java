@@ -8,7 +8,11 @@ import java.util.List;
 import java.util.Map;
 
 public final class HabitModel extends AndroidViewModel {
-    final HabitRepository store;
+    final HabitRepository personalStore;
+    HabitRepository store;
+    final MutableLiveData<Boolean> demoLoading = new MutableLiveData<>(false);
+    final MutableLiveData<Boolean> demoMode = new MutableLiveData<>(false);
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     final MutableLiveData<String> message = new MutableLiveData<>();
     String search = "", category = "", lastCategory = "Здоровье";
     int status, period = 30, limit = 40;
@@ -16,8 +20,42 @@ public final class HabitModel extends AndroidViewModel {
 
     public HabitModel(Application app) {
         super(app);
-        store = new HabitRepository(app);
+        personalStore = new HabitRepository(HabitStore.db(app).data());
+        store = personalStore;
         lastCategory = app.getSharedPreferences("entry", 0).getString("category", lastCategory);
+    }
+
+    void enterDemo() {
+        if (Boolean.TRUE.equals(demoLoading.getValue()) || isDemo()) return;
+        demoLoading.setValue(true);
+        HabitStore.IO.execute(() -> {
+            try {
+                var db = HabitStore.demoDb(getApplication());
+                DemoData.replace(db, Days.today());
+                main.post(() -> {
+                    store = new HabitRepository(db.data());
+                    demoLoading.setValue(false);
+                    demoMode.setValue(true);
+                });
+            } catch (RuntimeException failure) {
+                main.post(() -> {
+                    demoLoading.setValue(false);
+                    message.setValue("Не удалось загрузить демо. Попробуйте ещё раз.");
+                });
+            }
+        });
+    }
+
+    boolean isDemo() { return Boolean.TRUE.equals(demoMode.getValue()); }
+
+    void leaveDemo() {
+        if (!isDemo()) return;
+        store = personalStore;
+        demoMode.setValue(false);
+        HabitStore.IO.execute(() -> {
+            try { HabitStore.demoDb(getApplication()).data().deleteHabits(); }
+            catch (RuntimeException failure) { message.postValue("Не удалось очистить демо. При следующем входе оно будет пересоздано."); }
+        });
     }
 
     void create(String name, String category, long day) {
@@ -26,22 +64,27 @@ public final class HabitModel extends AndroidViewModel {
         habit.searchName = HabitRepository.normalized(name);
         habit.category = category;
         habit.createdDay = day;
-        lastCategory = category;
-        getApplication().getSharedPreferences("entry", 0).edit().putString("category", category).apply();
-        write(() -> store.data.add(habit) == -1 ? "Такая привычка уже есть" : "Привычка добавлена");
+        if (!isDemo()) {
+            lastCategory = category;
+            getApplication().getSharedPreferences("entry", 0).edit().putString("category", category).apply();
+        }
+        var data = store.data;
+        write(() -> data.add(habit) == -1 ? "Такая привычка уже есть" : "Привычка добавлена");
     }
 
     void mark(long id, long firstDay, long day) {
+        var data = store.data;
         write(() -> {
             if (day > Days.today() || day < firstDay) return "Дата вне периода привычки";
-            if (store.data.add(new HabitStore.Mark(id, day, System.currentTimeMillis())) == -1)
+            if (data.add(new HabitStore.Mark(id, day, System.currentTimeMillis())) == -1)
                 return "Этот день уже отмечен";
             return "День отмечен";
         });
     }
 
     void undo(long id, long day) {
-        write(() -> store.data.undo(id, day) == 0 ? "Отметка уже снята" : "Отметка снята");
+        var data = store.data;
+        write(() -> data.undo(id, day) == 0 ? "Отметка уже снята" : "Отметка снята");
     }
 
     private void write(java.util.function.Supplier<String> action) {

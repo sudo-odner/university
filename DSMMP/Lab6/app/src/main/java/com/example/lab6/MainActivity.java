@@ -25,7 +25,8 @@ public final class MainActivity extends Screen {
     private HabitModel model;
     private long today;
     private LinearLayout list;
-    private com.google.android.material.button.MaterialButton filterToggle;
+    private com.google.android.material.button.MaterialButton filterToggle, demoButton;
+    private boolean showingDemo;
     private LiveData<?> listSource, streakSource, chartSource;
     private List<HabitStore.Progress> progress;
     private Map<Long, HabitModel.Streak> streaks = Collections.emptyMap();
@@ -38,7 +39,7 @@ public final class MainActivity extends Screen {
                 var app = getApplicationContext();
                 HabitStore.IO.execute(() -> {
                     try {
-                        var rows = model.store.data.export();
+                        var rows = model.personalStore.data.export();
                         try (var out = app.getContentResolver().openOutputStream(uri);
                              var writer = new OutputStreamWriter(Objects.requireNonNull(out), StandardCharsets.UTF_8)) {
                             writer.write("\uFEFFДата,Привычка,Категория\r\n");
@@ -70,6 +71,15 @@ public final class MainActivity extends Screen {
                 model.message.setValue(null);
             }
         });
+        showingDemo = model.isDemo();
+        model.demoMode.observe(this, enabled -> {
+            if (enabled == showingDemo) return;
+            showingDemo = enabled;
+            tab = enabled ? 0 : 2;
+            resetFilters();
+            if (enabled) toast("Загружено 10 000 демонстрационных отметок");
+        });
+        model.demoLoading.observe(this, loading -> updateDemoButton(loading));
         open(getIntent().getBooleanExtra("settings", false) ? 2 : state == null ? 0 : state.getInt("tab"));
     }
 
@@ -117,6 +127,7 @@ public final class MainActivity extends Screen {
         unbind(chartSource);
         tab = pageIndex;
         filterToggle = null;
+        demoButton = null;
         today = Days.today();
         if (tab == 2) {
             settings();
@@ -124,11 +135,13 @@ public final class MainActivity extends Screen {
         }
         if (tab == 0) {
             page("Ритм", Days.display(today) + " · Трекер привычек");
+            demoBanner();
             iconButton(action(body, "Новая привычка", true, this::addHabit), R.drawable.ic_add);
             space(body, 10);
             chart();
         } else {
             page("История", "Отметки выполнения, начиная с последних");
+            demoBanner();
         }
         filters();
         list = column();
@@ -136,6 +149,7 @@ public final class MainActivity extends Screen {
         label(list, "Загружаем данные…", 15, muted, false);
         if (tab == 0) {
             progress = null;
+            streaks = Collections.emptyMap();
             var source = model.store.data.days(today);
             streakSource = source;
             source.observe(this, rows -> {
@@ -410,8 +424,32 @@ public final class MainActivity extends Screen {
         return "Отметки старше срока могут быть удалены. Предупреждение придёт минимум за сутки.";
     }
 
+    private void demoBanner() {
+        if (!model.isDemo()) return;
+        var banner = card(body, true);
+        detail(banner, R.drawable.ic_history, "Демонстрационные данные", accent);
+        action(banner, "Выйти из деморежима", false, model::leaveDemo);
+    }
+
+    private void updateDemoButton(boolean loading) {
+        if (demoButton == null) return;
+        demoButton.setText(loading ? "Загружаем отметки…" : "Загрузить 10 000 отметок");
+        demoButton.setEnabled(!loading);
+    }
+
     private void settings() {
+        if (model.isDemo()) {
+            page("Хранение", "Настройки личной истории доступны после выхода из деморежима");
+            demoBanner();
+            return;
+        }
         page("Хранение", "История хранится на этом устройстве");
+        var demo = card(body, false);
+        label(demo, "Демонстрация", 20, ink, true);
+        space(demo, 8);
+        label(demo, "20 привычек и 10 000 отметок для проверки поиска, фильтров и аналитики.", 15, muted, false);
+        demoButton = iconButton(action(demo, "Загрузить 10 000 отметок", true, model::enterDemo), R.drawable.ic_history);
+        updateDemoButton(Boolean.TRUE.equals(model.demoLoading.getValue()));
         var prefs = CleanupWorker.prefs(this);
         int days = prefs.getInt("days", 0);
         var block = card(body, true);

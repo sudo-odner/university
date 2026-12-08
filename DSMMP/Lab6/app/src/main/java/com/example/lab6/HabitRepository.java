@@ -1,13 +1,12 @@
 package com.example.lab6;
 
-import android.content.Context;
 import androidx.lifecycle.LiveData;
 import java.util.List;
 import java.util.Locale;
 
 final class HabitRepository {
     final HabitStore.Data data;
-    HabitRepository(Context context) { data = HabitStore.db(context).data(); }
+    HabitRepository(HabitStore.Data data) { this.data = data; }
 
     static String normalized(String text) {
         return text.trim().toLowerCase(Locale.ROOT).replace('ё', 'е');
