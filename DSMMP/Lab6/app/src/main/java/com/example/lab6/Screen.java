@@ -1,5 +1,6 @@
 package com.example.lab6;
 
+import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -7,22 +8,27 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputFilter;
+import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
 
 abstract class Screen extends AppCompatActivity {
     LinearLayout root, body, navigation;
     ScrollView scroll;
-    int ink, muted, paper, surface, accent, tint, onAccent;
+    int ink, muted, paper, surface, accent, tint, onAccent, danger, onDanger;
     int tab;
+    private final java.util.ArrayList<Dialog> activePanels = new java.util.ArrayList<>();
     abstract void open(int page);
     abstract String[] tabs();
+    abstract int[] tabIcons();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,6 +41,8 @@ abstract class Screen extends AppCompatActivity {
         accent = Color.parseColor(night ? "#A8D9BF" : "#265D4D");
         tint = Color.parseColor(night ? "#294438" : "#DCECE1");
         onAccent = night ? paper : Color.WHITE;
+        danger = Color.parseColor(night ? "#FFB4AB" : "#9A352C");
+        onDanger = night ? paper : Color.WHITE;
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = column();
         root.setBackgroundColor(paper);
@@ -45,7 +53,7 @@ abstract class Screen extends AppCompatActivity {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         navigation = new LinearLayout(this);
-        navigation.setPadding(dp(10),dp(4),dp(10),dp(4));
+        navigation.setPadding(dp(10),dp(5),dp(10),dp(5));
         navigation.setBackgroundColor(surface);
         root.addView(navigation, new LinearLayout.LayoutParams(-1,-2));
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -68,10 +76,17 @@ abstract class Screen extends AppCompatActivity {
         for (int i = 0; i < labels.length; i++) {
             int page = i;
             MaterialButton item = button(labels[i], i == tab, () -> open(page));
-            item.setTextSize(13);
+            item.setIconResource(tabIcons()[i]);
+            item.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
+            item.setIconTint(ColorStateList.valueOf(i == tab ? onAccent : accent));
+            item.setIconSize(dp(19));
+            item.setIconPadding(dp(3));
+            item.setTextSize(12);
             item.setPadding(dp(4),0,dp(4),0);
             item.setSelected(i == tab);
-            navigation.addView(item, new LinearLayout.LayoutParams(0,-2,1));
+            var params = new LinearLayout.LayoutParams(0,-2,1);
+            params.setMargins(dp(2), 0, dp(2), 0);
+            navigation.addView(item, params);
         }
         scroll.scrollTo(0, 0);
     }
@@ -105,6 +120,7 @@ abstract class Screen extends AppCompatActivity {
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
+        text.setLineSpacing(dp(2), 1);
         text.setTextColor(color);
         if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         parent.addView(text, new LinearLayout.LayoutParams(-1,-2));
@@ -120,6 +136,7 @@ abstract class Screen extends AppCompatActivity {
                 com.google.android.material.R.attr.borderlessButtonStyle);
         button.setText(text);
         button.setAllCaps(false);
+        button.setLetterSpacing(0.01f);
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
         button.setCornerRadius(dp(16));
@@ -152,24 +169,102 @@ abstract class Screen extends AppCompatActivity {
         return input;
     }
 
-    LinearLayout dialogBody() {
-        LinearLayout content = column();
-        content.setPadding(dp(20),dp(8),dp(20),dp(12));
-        return content;
+    MaterialButton iconButton(MaterialButton button, int resource) {
+        button.setIconResource(resource);
+        button.setIconSize(dp(19));
+        button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        button.setIconTint(button.getTextColors());
+        return button;
     }
 
-    void dialog(String title, LinearLayout content, String positive,
-                java.util.function.BooleanSupplier save) {
-        ScrollView wrapper = new ScrollView(this);
-        wrapper.addView(content);
-        var dialog = new MaterialAlertDialogBuilder(this).setTitle(title)
-                .setView(wrapper).setNegativeButton("Отмена", null)
-                .setPositiveButton(positive, null).create();
-        dialog.setOnShowListener(v -> dialog.getButton(-1).setOnClickListener(b -> {
+    LinearLayout dialogBody() { return column(); }
+
+    void insetField(EditText input) {
+        var idle = round(paper, 13);
+        var focused = round(paper, 13);
+        focused.setStroke(dp(2), accent);
+        var states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, idle);
+        input.setBackground(states);
+    }
+
+    TextView detail(LinearLayout parent, int resource, String text, int color) {
+        var caption = label(parent, text, 15, color, false);
+        var icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, resource);
+        if (icon != null) {
+            icon.mutate().setTint(color);
+            icon.setBounds(0,0,dp(20),dp(20));
+            caption.setCompoundDrawablesRelative(icon, null, null, null);
+            caption.setCompoundDrawablePadding(dp(10));
+        }
+        return caption;
+    }
+
+    Dialog panel(int icon, String title, LinearLayout content, String secondary, String positive,
+                 boolean destructive, java.util.function.BooleanSupplier save) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        var wrapper = new ScrollView(this);
+        wrapper.setBackground(round(surface, 32));
+        wrapper.setClipToOutline(true);
+        var inner = column();
+        inner.setPadding(dp(22),dp(20),dp(22),dp(14));
+        inner.setFocusableInTouchMode(true);
+        wrapper.addView(inner);
+
+        var badge = new ImageView(this);
+        badge.setImageResource(icon);
+        badge.setColorFilter(destructive ? danger : accent);
+        badge.setPadding(dp(10), dp(10), dp(10), dp(10));
+        badge.setBackground(round(paper, 14));
+        inner.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        space(inner, 9);
+        var heading = label(inner, title, 25, ink, true);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        space(inner, 13);
+        inner.addView(content, new LinearLayout.LayoutParams(-1,-2));
+        space(inner, 10);
+
+        var primary = action(inner, positive, true, () -> {
             if (save.getAsBoolean()) dialog.dismiss();
-        }));
+        });
+        if (destructive) {
+            primary.setBackgroundTintList(ColorStateList.valueOf(danger));
+            primary.setTextColor(onDanger);
+        }
+        var cancel = action(inner, secondary, false, dialog::dismiss);
+        cancel.setBackgroundTintList(ColorStateList.valueOf(surface));
+        ViewCompat.setAccessibilityPaneTitle(wrapper, title);
+        dialog.setContentView(wrapper);
+        dialog.setOnDismissListener(d -> activePanels.remove(dialog));
         dialog.show();
+        activePanels.add(dialog);
+        var window = dialog.getWindow();
+        window.setBackgroundDrawableResource(android.R.color.transparent);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(0.40f);
+        window.setGravity(Gravity.BOTTOM);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        int width = Math.min(dp(520), getResources().getDisplayMetrics().widthPixels - dp(28));
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        inner.requestFocus();
+        return dialog;
     }
 
-    void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+    @Override protected void onDestroy() {
+        for (Dialog panel : new java.util.ArrayList<>(activePanels)) panel.dismiss();
+        if (feedback != null) feedback.dismiss();
+        super.onDestroy();
+    }
+
+    private Snackbar feedback;
+
+    void toast(String message) {
+        if (feedback != null) feedback.dismiss();
+        feedback = Snackbar.make(root, message, Snackbar.LENGTH_LONG);
+        if (navigation.getVisibility() == View.VISIBLE) feedback.setAnchorView(navigation);
+        feedback.setBackgroundTint(ink).setTextColor(paper).show();
+    }
 }

@@ -1,6 +1,5 @@
 package com.example.lab6;
 
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,7 +14,6 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -110,6 +108,8 @@ public final class MainActivity extends Screen {
 
     @Override String[] tabs() { return new String[]{"Привычки","История","Хранение"}; }
 
+    @Override int[] tabIcons() { return new int[]{R.drawable.ic_check, R.drawable.ic_history, R.drawable.ic_storage}; }
+
     @Override void open(int pageIndex) {
         handler.removeCallbacks(refresh);
         unbind(listSource);
@@ -124,7 +124,7 @@ public final class MainActivity extends Screen {
         }
         if (tab == 0) {
             page("Ритм", Days.display(today) + " · Трекер привычек");
-            action(body, "+ Новая привычка", true, this::addHabit);
+            iconButton(action(body, "Новая привычка", true, this::addHabit), R.drawable.ic_add);
             space(body, 10);
             chart();
         } else {
@@ -170,7 +170,7 @@ public final class MainActivity extends Screen {
                 model.filtersExpanded = !model.filtersExpanded;
                 options.setVisibility(model.filtersExpanded ? View.VISIBLE : View.GONE);
             });
-            toggle.setContentDescription("Показать или скрыть фильтры");
+            iconButton(toggle, R.drawable.ic_filter);
             options.setVisibility(model.filtersExpanded ? View.VISIBLE : View.GONE);
             filterToggle = toggle;
         }
@@ -272,10 +272,12 @@ public final class MainActivity extends Screen {
                     label(block, "Вы на уровне личного рекорда", 14, accent, true);
             } else label(block, "Серия 0 · Рекорд 0 дн.", 15, ink, true);
             if (item.today == 0)
-                action(block, "Отметить сегодня", true, () -> model.mark(item.id, item.createdDay, today));
+                iconButton(action(block, "Отметить сегодня", true,
+                        () -> model.mark(item.id, item.createdDay, today)), R.drawable.ic_check);
             else
-                action(block, "Сегодня выполнено · снять отметку", false, () -> confirmUndo(item.id, today));
-            action(block, "Выбрать дату", false, () -> pickDay(item));
+                iconButton(action(block, "Выполнено сегодня", false,
+                        () -> confirmUndo(item.id, item.name, today)), R.drawable.ic_check);
+            iconButton(action(block, "Выбрать дату", false, () -> pickDay(item)), R.drawable.ic_calendar);
         }
     }
 
@@ -294,7 +296,7 @@ public final class MainActivity extends Screen {
             var block = card(list, false);
             label(block, row.name, 18, ink, true);
             label(block, Days.display(row.day) + " · " + row.category, 14, muted, false);
-            action(block, "Снять отметку", false, () -> confirmUndo(row.habitId, row.day));
+            action(block, "Снять отметку", false, () -> confirmUndo(row.habitId, row.name, row.day));
         }
         if (rows.size() > model.limit) action(list, "Показать ещё", false, () -> {
             model.limit += 40;
@@ -326,19 +328,23 @@ public final class MainActivity extends Screen {
 
     private void addHabit() {
         var content = dialogBody();
-        EditText name = field(content, "Название привычки", 80, android.text.InputType.TYPE_CLASS_TEXT);
-        label(content, "Категория", 14, muted, true);
-        Spinner spinner = new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, CATEGORIES));
-        spinner.setSelection(Math.max(0, Arrays.asList(CATEGORIES).indexOf(model.lastCategory)));
-        content.addView(spinner, new LinearLayout.LayoutParams(-1,dp(48)));
-        dialog("Новая привычка", content, "Добавить", () -> {
+        label(content, "Название", 14, ink, true);
+        var name = field(content, "Например, прогулка", 80, android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setSingleLine(true);
+        insetField(name);
+        space(content, 8);
+        label(content, "Категория", 14, ink, true);
+        int[] selected = {Math.max(0, Arrays.asList(CATEGORIES).indexOf(model.lastCategory))};
+        chips(content, CATEGORIES, selected[0], i -> selected[0] = i);
+        panel(R.drawable.ic_add, "Новая привычка", content, "Отмена", "Добавить", false, () -> {
             String value = name.getText().toString().trim();
             if (value.isEmpty()) {
                 name.setError("Введите название");
+                name.requestFocus();
                 return false;
             }
-            model.create(value, spinner.getSelectedItem().toString(), Days.today());
+            model.create(value, CATEGORIES[selected[0]], Days.today());
             resetFilters();
             return true;
         });
@@ -351,22 +357,55 @@ public final class MainActivity extends Screen {
             return;
         }
         var now = Days.calendar(latest);
-        var date = new DatePickerDialog(this, (view, y, m, d) -> {
+        var content = dialogBody();
+        label(content, habit.name, 17, accent, true);
+        var picker = new DayGrid(this, now, Days.calendar(habit.createdDay), now);
+        content.addView(picker);
+        panel(R.drawable.ic_calendar, "Отметка за день", content, "Отмена", "Отметить", false, () -> {
+            Calendar chosen = picker.selection();
             Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
             utc.clear();
-            utc.set(y,m,d);
+            utc.set(chosen.get(Calendar.YEAR), chosen.get(Calendar.MONTH), chosen.get(Calendar.DAY_OF_MONTH));
             model.mark(habit.id, habit.createdDay, utc.getTimeInMillis()/86_400_000L);
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH));
-        date.getDatePicker().setMinDate(Days.calendar(habit.createdDay).getTimeInMillis());
-        date.getDatePicker().setMaxDate(now.getTimeInMillis());
-        date.show();
+            return true;
+        });
     }
 
-    private void confirmUndo(long id, long day) {
-        new MaterialAlertDialogBuilder(this).setTitle("Снять отметку?")
-                .setMessage("Дата выполнения · " + Days.display(day))
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Снять", (dialog, which) -> model.undo(id, day)).show();
+    private void confirmUndo(long id, String name, long day) {
+        var content = dialogBody();
+        var recap = card(content, true);
+        label(recap, name, 18, ink, true);
+        detail(recap, R.drawable.ic_calendar, Days.display(day), muted);
+        panel(R.drawable.ic_undo, "Снять отметку?", content, "Оставить", "Снять отметку", true, () -> {
+            model.undo(id, day);
+            return true;
+        });
+    }
+
+    private void retention(int current) {
+        int[] values = {0, 30, 90, 365};
+        int[] selection = {Math.max(0, Arrays.binarySearch(values, current))};
+        var content = dialogBody();
+        var options = column();
+        content.addView(options);
+        space(content, 10);
+        var explanation = card(content, true);
+        var summary = detail(explanation, R.drawable.ic_alert, retentionSummary(current), ink);
+        chips(options, new String[]{"Бессрочно", "30 дней", "90 дней", "365 дней"}, selection[0], i -> {
+            selection[0] = i;
+            summary.setText(retentionSummary(values[i]));
+        });
+        panel(R.drawable.ic_storage, "Срок хранения", content, "Отмена", "Сохранить", false, () -> {
+            int value = values[selection[0]];
+            if (current != value) CleanupWorker.setDays(this, value);
+            open(2);
+            return true;
+        });
+    }
+
+    private String retentionSummary(int days) {
+        if (days == 0) return "Автоочистка выключена. Все отметки остаются в истории.";
+        return "Отметки старше срока могут быть удалены. Предупреждение придёт минимум за сутки.";
     }
 
     private void settings() {
@@ -376,7 +415,10 @@ public final class MainActivity extends Screen {
         var block = card(body, true);
         label(block, "Автоочистка отметок", 22, ink, true);
         label(block, days == 0 ? "Выключена · отметки хранятся бессрочно" : "Текущий срок · " + days + " дней", 16, accent, true);
-        label(block, "Перед удалением придёт уведомление минимум за сутки. При отключённых уведомлениях очистка приостановлена. Привычки сохранятся, серии и проценты пересчитаются.", 15, muted, false);
+        space(block, 10);
+        detail(block, R.drawable.ic_history, "Предупреждение минимум за сутки", muted);
+        space(block, 6);
+        label(block, "При отключённых уведомлениях очистка приостановлена.", 14, muted, false);
         long pending = prefs.getLong("cutoff", Long.MIN_VALUE);
         if (pending != Long.MIN_VALUE)
             label(block, "Объявлено удаление отметок раньше " + Days.display(pending), 15, ink, true);
@@ -392,24 +434,11 @@ public final class MainActivity extends Screen {
                 }
             });
         }
-        action(block, "Изменить срок", true, () -> new MaterialAlertDialogBuilder(this)
-                .setTitle("Сколько хранить отметки?")
-                .setItems(new String[]{"Бессрочно","30 дней","90 дней","365 дней"}, (dialog, i) -> {
-                    int value = new int[]{0,30,90,365}[i];
-                    if (value == 0) {
-                        CleanupWorker.setDays(this, 0);
-                        open(2);
-                    } else new MaterialAlertDialogBuilder(this).setTitle("Хранить " + value + " дней?")
-                            .setMessage("Могут быть удалены старые отметки. До удаления можно выключить очистку или сохранить историю в CSV.")
-                            .setNegativeButton("Отмена", null)
-                            .setPositiveButton("Включить", (d, w) -> {
-                                CleanupWorker.setDays(this, value);
-                                open(2);
-                            }).show();
-                }).show());
+        space(block, 8);
+        action(block, "Изменить срок", true, () -> retention(days));
         var archive = card(body, false);
         label(archive, "Резервная копия истории", 20, ink, true);
-        label(archive, "CSV содержит даты, названия и категории всех сохранённых отметок.", 15, muted, false);
+        label(archive, "В CSV попадут все сохранённые отметки.", 15, muted, false);
         action(archive, "Сохранить и поделиться CSV", false, () -> export.launch("rhythm-" + Days.iso(today) + ".csv"));
     }
 }
