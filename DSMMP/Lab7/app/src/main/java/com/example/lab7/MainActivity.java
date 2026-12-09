@@ -52,6 +52,14 @@ public final class MainActivity extends Screen {
     private com.google.android.material.button.MaterialButton send;
     private boolean updatingQuestion;
 
+    private TextView localModelStatus;
+    private com.google.android.material.button.MaterialButton importModelButton;
+    private com.google.android.material.button.MaterialButton cloudKeyButton;
+    private final androidx.activity.result.ActivityResultLauncher<String[]> modelPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null) model.importLocalModel(uri);
+            });
+
     private final androidx.activity.result.ActivityResultLauncher<String> exportChat =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
                     uri -> saveExport(uri, true));
@@ -103,6 +111,9 @@ public final class MainActivity extends Screen {
             }
         });
         model.coach.observe(this, this::renderCoachState);
+        model.importingModel.observe(this, loading -> {
+            if (tab == 2) renderModelSettings();
+        });
         getOnBackPressedDispatcher().addCallback(this, detailBack);
         long selected = state == null ? 0 : state.getLong("workoutId");
         if (selected != 0) showWorkout(selected);
@@ -202,6 +213,19 @@ public final class MainActivity extends Screen {
             getSharedPreferences(APPEARANCE, MODE_PRIVATE).edit().putInt(NIGHT_MODE, mode).apply();
             getDelegate().setLocalNightMode(mode);
         });
+        section(body, "ИИ-тренер");
+        var models = card(body, false);
+        label(models, "Через интернет", 17, ink, true);
+        space(models, 6);
+        label(models, "OpenRouter · бесплатный маршрут", 14, muted, false);
+        cloudKeyButton = action(models, "", false, this::editCloudKey);
+        space(models, 14);
+        label(models, "На телефоне", 17, ink, true);
+        space(models, 6);
+        localModelStatus = label(models, "", 14, muted, false);
+        importModelButton = action(models, "Импортировать Gemma 3 1B", false,
+                () -> modelPicker.launch(new String[]{"*/*"}));
+        renderModelSettings();
         section(body, "Данные");
         var exports = card(body, false);
         label(exports, "Сохранить копию", 17, ink, true);
@@ -210,6 +234,42 @@ public final class MainActivity extends Screen {
         String day = date(System.currentTimeMillis(), "yyyy-MM-dd");
         action(exports, "Журнал тренировок · CSV", false, () -> exportWorkouts.launch("tempo-workouts-" + day + ".csv"));
         action(exports, "История чата · TXT", false, () -> exportChat.launch("tempo-chat-" + day + ".txt"));
+    }
+
+    private void renderModelSettings() {
+        if (localModelStatus == null || importModelButton == null || cloudKeyButton == null) return;
+        cloudKeyButton.setText(model.cloudKey().isEmpty() ? "Добавить ключ OpenRouter" : "Изменить ключ OpenRouter");
+        boolean importing = Boolean.TRUE.equals(model.importingModel.getValue());
+        localModelStatus.setText(importing ? "Копируем файл модели…"
+                : model.localCoach.available() ? "Gemma 3 1B импортирована"
+                : "Импортируйте файл Gemma 3 1B · около 555 МБ");
+        importModelButton.setEnabled(!importing);
+    }
+
+    private void editCloudKey() {
+        var content = dialogBody();
+        label(content, "Ключ можно создать на openrouter.ai/keys.", 14, muted, false);
+        space(content, 10);
+        var key = field(content, "Ключ OpenRouter", 256,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setSingleLine(true);
+        insetField(key);
+        panel(R.drawable.ic_spark, "Облачный тренер", content, "Отмена", "Сохранить", false, () -> {
+            String value = key.getText().toString().trim();
+            for (int i = 0; i < value.length(); i++) {
+                if (value.charAt(i) < 33 || value.charAt(i) > 126) {
+                    key.setError("Проверьте ключ. В нём не должно быть пробелов.");
+                    return false;
+                }
+            }
+            if (value.isEmpty()) {
+                key.setError("Введите ключ OpenRouter.");
+                return false;
+            }
+            model.setCloudKey(value);
+            renderModelSettings();
+            return true;
+        });
     }
 
     private void journal() {
@@ -680,7 +740,8 @@ public final class MainActivity extends Screen {
                 questionText.setMaxWidth(Math.max(dp(150), getResources().getDisplayMetrics().widthPixels - dp(110)));
                 space(list, 12);
                 var reply = card(list, false);
-                detail(reply, R.drawable.ic_spark, "Рекомендация ИИ", accent);
+                detail(reply, R.drawable.ic_spark,
+                        pair.source.isEmpty() ? "Рекомендация ИИ" : pair.source, accent);
                 space(reply, 8);
                 label(reply, pair.answer, 16, ink, false);
                 if (pair.nextTitle != null) iconButton(

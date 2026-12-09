@@ -17,8 +17,8 @@ android {
 
     buildFeatures { buildConfig = true }
     defaultConfig {
-        val defaults = mapOf("AI_BASE_URL" to "http://10.0.2.2:11434/v1/",
-            "AI_MODEL" to "qwen2.5:3b", "AI_API_KEY" to "")
+        val defaults = mapOf("AI_BASE_URL" to "https://openrouter.ai/api/v1/",
+            "AI_MODEL" to "openrouter/free", "AI_API_KEY" to "")
         defaults.forEach { (name, fallback) ->
             val value = local.getProperty(name, fallback)
             require(value.none { it.isISOControl() }) { "Invalid value for " + name }
@@ -51,6 +51,7 @@ dependencies {
     annotationProcessor(libs.room.compiler)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.lifecycle.livedata)
+    implementation("com.google.mediapipe:tasks-genai:0.10.27")
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp.logging)

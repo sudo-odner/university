@@ -11,6 +11,8 @@ import java.util.concurrent.Executors;
 public final class TrainingModel extends AndroidViewModel {
     private static final java.util.concurrent.ExecutorService NETWORK = Executors.newSingleThreadExecutor();
     final TrainingStore.Data data;
+    final LocalCoach localCoach;
+    final MutableLiveData<Boolean> importingModel = new MutableLiveData<>(false);
     final MutableLiveData<String> notice = new MutableLiveData<>();
     final MutableLiveData<CoachState> coach = new MutableLiveData<>(new CoachState(false, null));
     String draft;
@@ -28,6 +30,7 @@ public final class TrainingModel extends AndroidViewModel {
     public TrainingModel(Application app) {
         super(app);
         data = TrainingStore.data(app);
+        localCoach = new LocalCoach(app);
         var prefs = preferences();
         draft = prefs.getString("draft", "");
         includeHistory = prefs.getBoolean("include", false);
@@ -107,21 +110,58 @@ public final class TrainingModel extends AndroidViewModel {
         });
     }
 
+    String cloudKey() {
+        return preferences().getString("cloud_key", BuildConfig.AI_API_KEY);
+    }
+
+    void setCloudKey(String key) {
+        preferences().edit().putString("cloud_key", key).apply();
+    }
+
+    void importLocalModel(android.net.Uri uri) {
+        if (Boolean.TRUE.equals(importingModel.getValue())) return;
+        importingModel.setValue(true);
+        NETWORK.execute(() -> {
+            String result;
+            try {
+                localCoach.importModel(uri);
+                result = "Gemma сохранена на телефоне.";
+            } catch (java.io.IOException | RuntimeException failure) {
+                result = "Не удалось импортировать Gemma. Проверьте файл и свободное место.";
+            }
+            importingModel.postValue(false);
+            notice.postValue(result);
+        });
+    }
+
+    private boolean hasInternet() {
+        var manager = getApplication().getSystemService(android.net.ConnectivityManager.class);
+        var flags = manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return flags != null && flags.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
     void send() {
         String question = draft.trim();
         if (coach.getValue().loading() || question.isEmpty()) return;
         boolean include = includeHistory;
+        String key = cloudKey();
         saveDraft();
         coach.setValue(new CoachState(true, null));
         NETWORK.execute(() -> {
             try {
-                var answer = CoachApi.ask(messagesFor(data, question, include));
+                var messages = messagesFor(data, question, include);
+                var result = CoachRouter.ask(hasInternet(), localCoach.available(),
+                        () -> CoachApi.ask(messages, key), () -> localCoach.ask(messages, question));
+                var answer = result.suggestion();
                 var pair = new TrainingStore.Exchange();
                 pair.question = question;
                 pair.answer = answer.answer;
                 pair.includedHistory = include;
                 pair.nextTitle = answer.nextTitle;
                 pair.nextMinutes = answer.nextMinutes;
+                pair.source = result.onDevice() ? "Gemma · на телефоне"
+                        : answer.providerModel == null ? "ИИ · через интернет"
+                        : answer.providerModel + " · через интернет";
                 data.insert(pair);
                 finish(null);
             } catch (CoachApi.Failure failure) {

@@ -41,6 +41,7 @@ final class CoachApi {
     }
 
     static final class Reply {
+        String model;
         List<Choice> choices;
     }
 
@@ -51,6 +52,7 @@ final class CoachApi {
     static final class Suggestion {
         String answer, nextTitle;
         int nextMinutes;
+        transient String providerModel;
     }
 
     interface Service {
@@ -61,11 +63,13 @@ final class CoachApi {
         Failure(String message) { super(message); }
     }
 
-    static Suggestion ask(List<Message> messages) throws Failure {
+    static Suggestion ask(List<Message> messages, String apiKey) throws Failure {
         HttpUrl endpoint = HttpUrl.parse(BuildConfig.AI_BASE_URL);
+        if (endpoint != null && "openrouter.ai".equals(endpoint.host()) && apiKey.isEmpty())
+            throw new Failure("Добавьте ключ OpenRouter в настройках «Темпа».");
         if (endpoint == null || !endpoint.encodedPath().endsWith("/") || endpoint.query() != null
                 || endpoint.fragment() != null || !endpoint.username().isEmpty() || !endpoint.password().isEmpty()
-                || (!endpoint.isHttps() && (!BuildConfig.DEBUG || !BuildConfig.AI_API_KEY.isEmpty()))
+                || (!endpoint.isHttps() && (!BuildConfig.DEBUG || !apiKey.isEmpty()))
                 || BuildConfig.AI_MODEL.trim().isEmpty())
             throw new Failure("Проверьте адрес и модель тренера в local.properties. Для ключа нужен HTTPS.");
 
@@ -75,8 +79,8 @@ final class CoachApi {
         var client = new OkHttpClient.Builder()
                 .addInterceptor(chain -> {
                     var request = chain.request().newBuilder();
-                    if (!BuildConfig.AI_API_KEY.isEmpty())
-                        request.header("Authorization", "Bearer " + BuildConfig.AI_API_KEY);
+                    if (!apiKey.isEmpty())
+                        request.header("Authorization", "Bearer " + apiKey);
                     return chain.proceed(request.build());
                 })
                 .addInterceptor(logging).connectTimeout(10, TimeUnit.SECONDS)
@@ -94,7 +98,10 @@ final class CoachApi {
             if (body == null || body.choices == null || body.choices.isEmpty() || body.choices.get(0) == null
                     || body.choices.get(0).message == null)
                 throw new Failure("Тренер вернул пустой ответ. Можно повторить запрос.");
-            return parse(body.choices.get(0).message.content);
+            var suggestion = parse(body.choices.get(0).message.content);
+            if (body.model != null && !body.model.isEmpty() && body.model.length() <= 100)
+                suggestion.providerModel = body.model;
+            return suggestion;
         } catch (SocketTimeoutException failure) {
             throw new Failure("Тренер занял слишком много времени. Попробуйте ещё раз.");
         } catch (java.io.InterruptedIOException failure) {

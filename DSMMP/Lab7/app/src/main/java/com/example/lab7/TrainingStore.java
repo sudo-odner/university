@@ -28,9 +28,16 @@ final class TrainingStore {
                 }
             };
 
+    private static final androidx.room.migration.Migration ANSWER_SOURCE =
+            new androidx.room.migration.Migration(3, 4) {
+                @Override public void migrate(@NonNull androidx.sqlite.db.SupportSQLiteDatabase db) {
+                    db.execSQL("ALTER TABLE Exchange ADD COLUMN source TEXT NOT NULL DEFAULT ''");
+                }
+            };
+
     static synchronized Data data(Context context) {
         if (database == null) database = Room.databaseBuilder(context.getApplicationContext(),
-                Database.class, "tempo.db").addMigrations(INDEX_WORKOUT_DATE, WORKOUT_DETAILS).build();
+                Database.class, "tempo.db").addMigrations(INDEX_WORKOUT_DATE, WORKOUT_DETAILS, ANSWER_SOURCE).build();
         return database.data();
     }
 
@@ -79,6 +86,7 @@ final class TrainingStore {
         public boolean includedHistory;
         public String nextTitle;
         public int nextMinutes;
+        @ColumnInfo(defaultValue = "''") @NonNull public String source = "";
     }
 
     @Dao
@@ -138,7 +146,7 @@ final class TrainingStore {
 
     }
 
-    @androidx.room.Database(entities = {Workout.class, Exercise.class, Exchange.class}, version = 3, exportSchema = false)
+    @androidx.room.Database(entities = {Workout.class, Exercise.class, Exchange.class}, version = 4, exportSchema = false)
     public abstract static class Database extends RoomDatabase {
         abstract Data data();
     }
