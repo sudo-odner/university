@@ -1,9 +1,7 @@
 package com.example.lab7;
 
-import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.ContentUris;
 import android.content.Context;
 import android.os.Bundle;
 import android.provider.CalendarContract;
@@ -30,6 +28,11 @@ public final class MainActivity extends Screen {
     private static final String NIGHT_MODE = "night_mode";
     private TrainingModel model;
     private LiveData<?> rows;
+    private long workoutId;
+    private final androidx.activity.OnBackPressedCallback detailBack =
+            new androidx.activity.OnBackPressedCallback(false) {
+                @Override public void handleOnBackPressed() { open(0); }
+            };
     private LinearLayout list;
     private static final int WORKOUTS_PER_PAGE = 12;
     private final android.os.Handler journalHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -37,7 +40,6 @@ public final class MainActivity extends Screen {
     private LiveData<List<Long>> weekDates;
     private LinearLayout weekDays;
     private com.google.android.material.button.MaterialButton selectedDate;
-    private com.google.android.material.button.MaterialButton nextWeek;
     private EditText journalInput;
     private CheckBox allDates;
     private EditText question;
@@ -101,11 +103,27 @@ public final class MainActivity extends Screen {
             }
         });
         model.coach.observe(this, this::renderCoachState);
-        open(state == null ? 0 : state.getInt("tab"));
+        getOnBackPressedDispatcher().addCallback(this, detailBack);
+        long selected = state == null ? 0 : state.getLong("workoutId");
+        if (selected != 0) showWorkout(selected);
+        else open(state == null ? 0 : Math.min(2, state.getInt("tab")));
+        model.workoutSaved.observe(this, saved -> {
+            if (saved == null) return;
+            model.workoutSaved.setValue(null);
+            var day = Calendar.getInstance();
+            day.setTimeInMillis(saved.workout().date);
+            model.journalDay.setTimeInMillis(JournalQuery.startOfDay(day).getTimeInMillis());
+            model.journalSearch = "";
+            model.searchAllDates = false;
+            model.journalPage = 0;
+            showWorkout(saved.workout().id);
+            if (saved.previewReminder()) preview(saved.workout());
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab", tab);
+        state.putLong("workoutId", workoutId);
         state.putLong("journalDate", model.journalDay.getTimeInMillis());
         state.putString("journalSearch", model.journalSearch);
         state.putBoolean("searchAllDates", model.searchAllDates);
@@ -118,9 +136,9 @@ public final class MainActivity extends Screen {
         model.saveDraft();
     }
 
-    @Override String[] tabs() { return new String[]{"Журнал","ИИ-тренер","Календарь","Настройки"}; }
+    @Override String[] tabs() { return new String[]{"Журнал","ИИ-тренер","Настройки"}; }
 
-    @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_calendar, R.drawable.ic_settings}; }
+    @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_settings}; }
 
     @Override protected void onDestroy() {
         journalHandler.removeCallbacks(runJournalSearch);
@@ -128,12 +146,23 @@ public final class MainActivity extends Screen {
     }
 
     @Override void open(int index) {
+        workoutId = 0;
+        detailBack.setEnabled(false);
+        clearScreen();
+        tab = index;
+        switch (tab) {
+            case 0 -> journal();
+            case 1 -> coach();
+            case 2 -> settings();
+        }
+    }
+
+    private void clearScreen() {
         journalHandler.removeCallbacks(runJournalSearch);
         if (weekDates != null) weekDates.removeObservers(this);
         weekDates = null;
         if (rows != null) rows.removeObservers(this);
         rows = null;
-        tab = index;
         question = null;
         body.setGravity(Gravity.TOP);
         loadingOlder = false;
@@ -141,12 +170,6 @@ public final class MainActivity extends Screen {
         if (composer != null) {
             root.removeView(composer);
             composer = null;
-        }
-        switch (tab) {
-            case 0 -> journal();
-            case 1 -> coach();
-            case 2 -> planning();
-            case 3 -> settings();
         }
     }
 
@@ -199,12 +222,12 @@ public final class MainActivity extends Screen {
                 () -> moveWeek(-7)));
         selectedDate = iconButton(button("", false, () -> {
             var chosen = (Calendar) model.journalDay.clone();
-            selectDate(chosen, false, () -> selectJournalDay(chosen));
+            selectDate(chosen, () -> selectJournalDay(chosen));
         }), R.drawable.ic_calendar);
         textAction(selectedDate);
         selectedDate.setPaddingRelative(dp(4),dp(8),dp(4),dp(8));
         header.addView(selectedDate, new LinearLayout.LayoutParams(0,-2,1));
-        nextWeek = rowIcon(header, R.drawable.ic_next, "Следующая неделя", false, () -> moveWeek(7));
+        var nextWeek = rowIcon(header, R.drawable.ic_next, "Следующая неделя", false, () -> moveWeek(7));
         textAction(nextWeek);
 
         weekDays = new LinearLayout(this);
@@ -258,9 +281,7 @@ public final class MainActivity extends Screen {
     }
 
     private void moveWeek(int delta) {
-        var target = JournalQuery.plusDays(model.journalDay, delta);
-        var today = JournalQuery.startOfDay(Calendar.getInstance());
-        selectJournalDay(target.after(today) ? today : target);
+        selectJournalDay(JournalQuery.plusDays(model.journalDay, delta));
     }
 
     private void selectJournalDay(Calendar day) {
@@ -275,12 +296,10 @@ public final class MainActivity extends Screen {
         if (weekDates != null) weekDates.removeObservers(this);
         Calendar monday = JournalQuery.monday(model.journalDay);
         Calendar nextMonday = JournalQuery.plusDays(monday, 7);
-        Calendar today = JournalQuery.startOfDay(Calendar.getInstance());
         selectedDate.setText(date(model.journalDay.getTimeInMillis(), "d MMMM yyyy"));
         selectedDate.setContentDescription("Выбрать дату, "
                 + date(model.journalDay.getTimeInMillis(), "d MMMM yyyy"));
-        nextWeek.setEnabled(!nextMonday.after(today));
-        renderWeek(monday, today, java.util.Collections.emptySet());
+        renderWeek(monday, java.util.Collections.emptySet());
         weekDates = model.data.workoutDates(monday.getTimeInMillis(), nextMonday.getTimeInMillis());
         weekDates.observe(this, dates -> {
             var marked = new java.util.HashSet<Long>();
@@ -289,17 +308,16 @@ public final class MainActivity extends Screen {
                 day.setTimeInMillis(millis);
                 marked.add(JournalQuery.startOfDay(day).getTimeInMillis());
             }
-            renderWeek(monday, today, marked);
+            renderWeek(monday, marked);
         });
     }
 
-    private void renderWeek(Calendar monday, Calendar today, java.util.Set<Long> marked) {
+    private void renderWeek(Calendar monday, java.util.Set<Long> marked) {
         weekDays.removeAllViews();
         for (int i = 0; i < 7; i++) {
             Calendar day = JournalQuery.plusDays(monday, i);
             long millis = day.getTimeInMillis();
             boolean active = millis == model.journalDay.getTimeInMillis();
-            boolean enabled = !day.after(today);
             boolean hasWorkouts = marked.contains(millis);
             var tile = column();
             tile.setGravity(Gravity.CENTER);
@@ -308,7 +326,7 @@ public final class MainActivity extends Screen {
             tile.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(tint),
                     round(active ? accent : surface, 14), null));
-            int color = active ? onAccent : enabled ? ink : muted;
+            int color = active ? onAccent : ink;
             var weekday = label(tile, date(millis, "EE"), 12, color, false);
             var number = label(tile, String.valueOf(day.get(Calendar.DAY_OF_MONTH)), 17, color, true);
             weekday.setGravity(Gravity.CENTER);
@@ -323,18 +341,14 @@ public final class MainActivity extends Screen {
             tile.setContentDescription(date(millis, "EEEE, d MMMM yyyy")
                     + (hasWorkouts ? ", есть тренировки" : ""));
             tile.setSelected(active);
-            if (enabled) {
-                tile.setOnClickListener(view -> selectJournalDay(day));
-                tile.setFocusable(true);
-            }
-            tile.setEnabled(enabled);
-            tile.setAlpha(enabled ? 1f : .65f);
+            tile.setOnClickListener(view -> selectJournalDay(day));
+            tile.setFocusable(true);
             weekDays.addView(tile, new LinearLayout.LayoutParams(0,-1,1));
         }
     }
 
     private void observeWorkouts() {
-        if (tab != 0) return;
+        if (tab != 0 || workoutId != 0) return;
         journalHandler.removeCallbacks(runJournalSearch);
         if (rows != null) rows.removeObservers(this);
         String pattern = JournalQuery.pattern(model.journalSearch);
@@ -368,53 +382,97 @@ public final class MainActivity extends Screen {
         section(list, model.searchAllDates && searching ? "Результаты по всем датам" : "Тренировки за день");
         for (int i = 0; i < Math.min(all.size(), WORKOUTS_PER_PAGE); i++) {
             var session = all.get(i);
-            var group = group(list);
-            var header = row(group, false);
-            int totalSets = 0;
-            for (var exercise : session.exercises) totalSets += exercise.sets;
-            var heading = rowCopy(header, R.drawable.ic_weights, session.workout.title,
-                    date(session.workout.date, model.searchAllDates && searching ? "d MMMM yyyy" : "d MMMM") + "  ·  Упр. " + session.exercises.size());
-            space(heading, 5);
-            label(heading, "Подходы  " + totalSets, 13, accent, true);
-            boolean expanded = Boolean.TRUE.equals(model.workoutExpanded.getOrDefault(session.workout.id, i == 0 || searching));
-            textAction(rowIcon(header, R.drawable.ic_delete, "Удалить тренировку: " + session.workout.title,
-                    false, () -> confirm("Удалить тренировку?", session.workout.title,
-                            "Все упражнения этой тренировки будут удалены из журнала.",
-                            () -> model.removeWorkout(session.workout.id))));
-            var toggle = rowIcon(header, expanded ? R.drawable.ic_collapse : R.drawable.ic_expand,
-                    "Упражнения: " + session.workout.title, false, () -> {});
-            var exercises = column();
-            group.addView(exercises);
-            exercises.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            toggle.setSelected(expanded);
-            toggle.setOnClickListener(view -> {
-                boolean show = exercises.getVisibility() != View.VISIBLE;
-                model.workoutExpanded.put(session.workout.id, show);
-                exercises.setVisibility(show ? View.VISIBLE : View.GONE);
-                toggle.setIconResource(show ? R.drawable.ic_collapse : R.drawable.ic_expand);
-                toggle.setSelected(show);
-            });
-            session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
-            for (var exercise : session.exercises) {
-                var entry = row(exercises, true);
-                var contents = column();
-                entry.addView(contents, new LinearLayout.LayoutParams(0,-2,1));
-                label(contents, exercise.name, 16, ink, true);
-                space(contents, 5);
-                label(contents, exercise.sets + " × " + exercise.reps + "  ·  " + (exercise.grams == 0
-                        ? "без доп. веса" : mass(exercise.grams) + " кг"), 14, muted, false);
-                textAction(rowIcon(entry, R.drawable.ic_delete, "Удалить упражнение " + exercise.name,
-                        false, () -> confirm("Удалить упражнение?", exercise.name,
-                                "Это упражнение будет удалено из тренировки.",
-                                () -> model.removeExercise(exercise.id))));
-            }
-
-            var footer = row(exercises, true);
-            var add = iconButton(button("Добавить упражнение", false, () -> newExercise(session.workout)),
-                    R.drawable.ic_add);
-            textAction(add);
-            footer.addView(add, new LinearLayout.LayoutParams(-1,-2));
+            var workout = session.workout;
+            var entry = row(group(list), false);
+            rowCopy(entry, R.drawable.ic_weights, workout.title,
+                    date(workout.date, model.searchAllDates && searching ? "d MMM yyyy, HH:mm" : "HH:mm")
+                    + " · Упражнений — " + session.exercises.size());
+            textAction(rowIcon(entry, R.drawable.ic_next, "Открыть тренировку: " + workout.title,
+                    false, () -> showWorkout(workout.id)));
+            entry.setOnClickListener(view -> showWorkout(workout.id));
         }
+    }
+
+    private void showWorkout(long id) {
+        clearScreen();
+        tab = 0;
+        workoutId = id;
+        detailBack.setEnabled(true);
+        page("Тренировка", "Детали и упражнения");
+        textAction(iconButton(action(body, "Назад в журнал", false, () -> open(0)), R.drawable.ic_previous));
+        var details = column();
+        body.addView(details);
+        var source = model.data.workout(id);
+        rows = source;
+        source.observe(this, session -> {
+            details.removeAllViews();
+            if (session == null) {
+                label(card(details, false), "Тренировка удалена", 17, muted, false);
+                return;
+            }
+            var workout = session.workout;
+            var summary = card(details, false);
+            label(summary, workout.title, 25, ink, true);
+            space(summary, 8);
+            detail(summary, R.drawable.ic_calendar, date(workout.date, "d MMMM yyyy, HH:mm")
+                    + " · " + workout.durationMinutes + " мин", muted);
+            action(summary, "Изменить тренировку", false, () -> workoutEditor(workout, workout.date));
+            if (workout.date > System.currentTimeMillis())
+                textAction(iconButton(action(summary, "Создать событие в календаре", false,
+                        () -> preview(workout)), R.drawable.ic_calendar));
+
+            if (!workout.description.isEmpty()) {
+                section(details, "Описание");
+                label(card(details, false), workout.description, 16, ink, false);
+            }
+            section(details, "Заметки");
+            var notes = card(details, false);
+            label(notes, workout.notes.isEmpty() ? "Заметок пока нет" : workout.notes,
+                    16, workout.notes.isEmpty() ? muted : ink, false);
+            textAction(action(notes, "Изменить заметки", false, () -> editNotes(workout)));
+
+            section(details, "Упражнения");
+            if (session.exercises.isEmpty())
+                label(card(details, false), "Упражнений пока нет", 15, muted, false);
+            else {
+                var exercises = group(details);
+                session.exercises.sort(java.util.Comparator.comparingLong(exercise -> exercise.id));
+                boolean separated = false;
+                for (var exercise : session.exercises) {
+                    var entry = row(exercises, separated);
+                    separated = true;
+                    var copy = column();
+                    entry.addView(copy, new LinearLayout.LayoutParams(0,-2,1));
+                    label(copy, exercise.name, 16, ink, true);
+                    space(copy, 5);
+                    label(copy, exercise.sets + " × " + exercise.reps + " · " + (exercise.grams == 0
+                            ? "без доп. веса" : mass(exercise.grams) + " кг"), 14, muted, false);
+                    textAction(rowIcon(entry, R.drawable.ic_delete, "Удалить упражнение " + exercise.name,
+                            false, () -> confirm("Удалить упражнение?", exercise.name,
+                                    "Это упражнение будет удалено из тренировки.",
+                                    () -> model.removeExercise(exercise.id))));
+                }
+            }
+            iconButton(action(details, "Добавить упражнение", true, () -> newExercise(workout)), R.drawable.ic_add);
+            var delete = action(details, "Удалить тренировку", false, () -> confirm(
+                    "Удалить тренировку?", workout.title, "Тренировка, заметки и упражнения будут удалены из журнала.",
+                    () -> model.removeWorkout(workout.id)));
+            textAction(delete);
+            delete.setTextColor(danger);
+        });
+    }
+
+    private void editNotes(TrainingStore.Workout workout) {
+        var content = dialogBody();
+        var input = field(content, "Например, самочувствие и что изменить в следующий раз", 2000,
+                TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        insetField(input);
+        input.setMaxLines(6);
+        input.setText(workout.notes);
+        panel(R.drawable.ic_weights, "Заметки тренировки", content, "Отмена", "Сохранить", false, () -> {
+            model.saveNotes(workout.id, input.getText().toString().trim());
+            return true;
+        });
     }
 
     private void journalPagination(boolean more) {
@@ -440,30 +498,10 @@ public final class MainActivity extends Screen {
     }
 
     private void newWorkout() {
-        var content = dialogBody();
-        fieldLabel(content, "Название");
-        EditText title = field(content, "Название тренировки", 80, TEXT);
-        insetField(title);
-        title.setSingleLine(true);
-        title.setText("Тренировка");
-        title.selectAll();
-        var when = (Calendar) model.journalDay.clone();
-        fieldLabel(content, "Дата тренировки");
-        var pick = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
-                false, () -> {}), R.drawable.ic_calendar);
-        pick.setOnClickListener(view -> selectDate(when, false,
-                () -> pick.setText(date(when.getTimeInMillis(), "d MMMM yyyy"))));
-        panel(R.drawable.ic_weights, "Новая тренировка", content, "Отмена", "Сохранить", false, () -> {
-            String name = title.getText().toString().trim();
-            if (name.isEmpty()) {
-                title.setError("Укажите название");
-                return false;
-            }
-            model.addWorkout(name, when.getTimeInMillis());
-            if (!model.journalSearch.isEmpty()) journalInput.setText("");
-            selectJournalDay(when);
-            return true;
-        });
+        var selected = (Calendar) model.journalDay.clone();
+        var now = Calendar.getInstance();
+        setLocalTime(selected, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE));
+        workoutEditor(new TrainingStore.Workout(), selected.getTimeInMillis());
     }
 
     private void newExercise(TrainingStore.Workout workout) {
@@ -658,41 +696,26 @@ public final class MainActivity extends Screen {
         });
     }
 
-    private void planning() {
-        page("Календарь", "План следующей тренировки");
-        var group = group(body);
-        rowCopy(row(group, false), R.drawable.ic_calendar, "Следующая тренировка",
-                "Выберите дату, время и длительность");
-        rowCopy(row(group, true), R.drawable.ic_clock, "Напоминание",
-                "Настраивается при сохранении в календаре");
-        iconButton(action(body, "Запланировать тренировку", true, () -> plan("Тренировка", 45)),
-                R.drawable.ic_calendar);
-        textAction(iconButton(action(body, "Открыть системный календарь", false, this::openCalendar),
-                R.drawable.ic_calendar));
-    }
-
-    private void openCalendar() {
-        var uri = ContentUris.withAppendedId(CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(),
-                System.currentTimeMillis());
-        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-        catch (ActivityNotFoundException | SecurityException unavailable) {
-            toast("Системный календарь недоступен");
-        }
-    }
-
     private void plan(String suggestedTitle, int minutes) {
+        var workout = new TrainingStore.Workout();
+        workout.title = suggestedTitle;
+        workout.durationMinutes = minutes;
+        workout.reminderRequested = true;
+        var next = JournalQuery.plusDays(Calendar.getInstance(), 1);
+        setLocalTime(next, 18, 0);
+        workoutEditor(workout, next.getTimeInMillis());
+    }
+
+    private void workoutEditor(TrainingStore.Workout original, long dateMillis) {
+        if (model.savingWorkout) return;
         var content = dialogBody();
-        fieldLabel(content, "Название события");
-        EditText title = field(content, "Тренировка", 80, TEXT);
+        fieldLabel(content, "Название");
+        EditText title = field(content, "Например, тренировка ног", 80, TEXT);
         title.setSingleLine(true);
-        title.setText(suggestedTitle);
+        title.setText(original.title);
         insetField(title);
         var when = Calendar.getInstance();
-        when.add(Calendar.DAY_OF_MONTH, 1);
-        when.set(Calendar.HOUR_OF_DAY, 18);
-        when.set(Calendar.MINUTE, 0);
-        when.set(Calendar.SECOND, 0);
-        when.set(Calendar.MILLISECOND, 0);
+        when.setTimeInMillis(dateMillis);
         fieldLabel(content, "Начало");
         var slot = new LinearLayout(this);
         boolean wide = getResources().getConfiguration().screenWidthDp >= 380
@@ -701,9 +724,10 @@ public final class MainActivity extends Screen {
         content.addView(slot);
         var day = iconButton(button(date(when.getTimeInMillis(), "d MMMM yyyy"),
                 false, () -> {}), R.drawable.ic_calendar);
-        day.setOnClickListener(v -> selectDate(when, true,
+        day.setOnClickListener(v -> selectDate(when,
                 () -> day.setText(date(when.getTimeInMillis(), "d MMMM yyyy"))));
-        var hour = iconButton(button("18:00", false, () -> {}), R.drawable.ic_clock);
+        var hour = iconButton(button(date(when.getTimeInMillis(), "HH:mm"), false, () -> {}),
+                R.drawable.ic_clock);
         if (wide) {
             var placement = new LinearLayout.LayoutParams(0,-2,2);
             placement.setMarginEnd(dp(8));
@@ -714,74 +738,89 @@ public final class MainActivity extends Screen {
             space(slot, 8);
             slot.addView(hour, new LinearLayout.LayoutParams(-1,-2));
         }
-        space(content, 16);
         hour.setOnClickListener(v -> selectTime(when,
                 () -> hour.setText(date(when.getTimeInMillis(), "HH:mm"))));
-        EditText duration = number(content, "Длительность, мин", minutes);
+        space(content, 16);
+        EditText duration = number(content, "Длительность, мин", original.durationMinutes);
+        fieldLabel(content, "Описание");
+        EditText description = field(content, "Например, цель тренировки", 1000,
+                TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        insetField(description);
+        description.setMaxLines(4);
+        description.setText(original.description);
+        var reminder = new CheckBox(this);
+        reminder.setText("Напоминание в календаре");
+        reminder.setTextColor(ink);
+        reminder.setMinHeight(dp(48));
+        reminder.setChecked(original.reminderRequested && dateMillis > System.currentTimeMillis());
+        content.addView(reminder);
+        label(content, "Событие и напоминание подтверждаются в системном календаре.", 13, muted, false);
         var error = label(content, "", 14, danger, true);
-        error.setVisibility(View.GONE);
-        var form = new Dialog[1];
-        form[0] = panel(R.drawable.ic_calendar, "План тренировки", content, "Отмена", "Предпросмотр",
-                false, () -> {
+        panel(R.drawable.ic_weights, original.id == 0 ? "Новая тренировка" : "Изменить тренировку",
+                content, "Отмена", "Сохранить", false, () -> {
             String name = title.getText().toString().trim();
             if (name.isEmpty()) {
-                title.setError("Укажите название события");
+                title.setError("Укажите название");
                 return false;
             }
-            int minutesChosen = bounded(duration, 15, 180);
-            if (minutesChosen < 0) return false;
+            int minutes = bounded(duration, 15, 180);
+            if (minutes < 0) return false;
             long start = when.getTimeInMillis();
-            if (start <= System.currentTimeMillis()) {
-                error.setText("Выберите время в будущем");
-                error.setVisibility(View.VISIBLE);
+            if (reminder.isChecked() && start <= System.currentTimeMillis()) {
+                error.setText("Для напоминания выберите время в будущем.");
                 return false;
             }
-            error.setVisibility(View.GONE);
-            preview(name, start, minutesChosen, form[0]);
-            return false;
+            var draft = new TrainingStore.Workout();
+            draft.id = original.id;
+            draft.title = name;
+            draft.date = start;
+            draft.durationMinutes = minutes;
+            draft.description = description.getText().toString().trim();
+            draft.reminderRequested = reminder.isChecked();
+            model.saveWorkout(draft, draft.reminderRequested && (draft.id == 0 || !original.reminderRequested));
+            return true;
         });
     }
 
-    private void preview(String title, long start, int minutes, Dialog form) {
-        long end = start + minutes * 60_000L;
+    private void preview(TrainingStore.Workout workout) {
+        long start = workout.date;
+        long end = start + workout.durationMinutes * 60_000L;
         boolean sameDay = date(start, "yyyyMMdd").equals(date(end, "yyyyMMdd"));
         var content = dialogBody();
         var event = card(content, true);
-        label(event, title, 22, ink, true);
+        label(event, workout.title, 22, ink, true);
         space(event, 8);
         detail(event, R.drawable.ic_calendar, date(start, "d MMMM yyyy"), ink);
         space(event, 10);
         detail(event, R.drawable.ic_clock, date(start, "HH:mm") + " — "
-                + date(end, sameDay ? "HH:mm" : "d MMMM, HH:mm") + " · " + minutes + " мин", ink);
-        label(content, "Выберите напоминание и сохраните событие в календаре.", 15, muted, false);
+                + date(end, sameDay ? "HH:mm" : "d MMMM, HH:mm"), ink);
+        if (!workout.description.isEmpty()) {
+            space(event, 8);
+            label(event, workout.description, 14, muted, false);
+        }
+        label(content, workout.reminderRequested
+                ? "Выберите напоминание и сохраните событие в календаре."
+                : "Проверьте параметры и сохраните событие в календаре.", 15, muted, false);
         var error = label(content, "", 14, danger, true);
-        error.setVisibility(View.GONE);
-        form.hide();
-        var preview = panel(R.drawable.ic_calendar, "Проверьте событие", content, "Изменить", "Открыть календарь",
+        panel(R.drawable.ic_calendar, "Проверьте событие", content, "Закрыть", "Открыть календарь",
                 false, () -> {
             if (start <= System.currentTimeMillis()) {
-                error.setText("Это время уже прошло. Нажмите «Изменить» и выберите новое.");
-                error.setVisibility(View.VISIBLE);
+                error.setText("Это время уже прошло. Измените время тренировки.");
                 return false;
             }
             var intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                    .putExtra(CalendarContract.Events.TITLE, title)
-                    .putExtra(CalendarContract.Events.DESCRIPTION, "Тренировка из журнала «Темп»")
+                    .putExtra(CalendarContract.Events.TITLE, workout.title)
+                    .putExtra(CalendarContract.Events.DESCRIPTION, workout.description)
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
-                    .putExtra(CalendarContract.Events.HAS_ALARM, true);
+                    .putExtra(CalendarContract.Events.HAS_ALARM, workout.reminderRequested);
             try {
                 startActivity(intent);
-                form.dismiss();
                 return true;
             } catch (ActivityNotFoundException | SecurityException unavailable) {
                 error.setText("Не удалось открыть приложение календаря.");
-                error.setVisibility(View.VISIBLE);
                 return false;
             }
-        });
-        afterPanelDismiss(preview, () -> {
-            if (form.getWindow().getDecorView().isAttachedToWindow()) form.show();
         });
     }
 
@@ -825,10 +864,9 @@ public final class MainActivity extends Screen {
         }
     }
 
-    private void selectDate(Calendar when, boolean future, Runnable changed) {
+    private void selectDate(Calendar when, Runnable changed) {
         var content = dialogBody();
-        var now = Calendar.getInstance();
-        var picker = new DayGrid(this, when, future ? now : null, future ? null : now);
+        var picker = new DayGrid(this, when, null, null);
         content.addView(picker);
         var error = label(content, "", 14, danger, true);
         panel(R.drawable.ic_calendar, "Дата тренировки", content, "Отмена", "Выбрать", false, () -> {

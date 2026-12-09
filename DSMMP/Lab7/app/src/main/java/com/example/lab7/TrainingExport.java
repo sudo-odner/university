@@ -22,7 +22,7 @@ final class TrainingExport {
 
     static void workouts(TrainingStore.Data data, Writer output) throws IOException {
         var date = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-        output.write("\uFEFFДата,Тренировка,Упражнение,Подходы,Повторения,Вес (кг)\r\n");
+        output.write("\uFEFFДата,Тренировка,Упражнение,Подходы,Повторения,Вес (кг),Длительность (мин),Описание,Заметки\r\n");
         for (var row : data.exportWorkouts()) {
             output.write(date.format(row.date) + "," + csv(row.title) + ",");
             if (row.name == null) output.write(",,,");
@@ -30,7 +30,7 @@ final class TrainingExport {
                 output.write(csv(row.name) + "," + row.sets + "," + row.reps + ","
                         + java.math.BigDecimal.valueOf(row.grams, 3).stripTrailingZeros().toPlainString());
             }
-            output.write("\r\n");
+            output.write("," + row.durationMinutes + "," + csv(row.description) + "," + csv(row.notes) + "\r\n");
         }
     }
 

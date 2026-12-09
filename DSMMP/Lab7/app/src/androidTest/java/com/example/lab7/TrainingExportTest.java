@@ -21,6 +21,8 @@ public class TrainingExportTest {
             var workout = new TrainingStore.Workout();
             workout.title = "Тренировка";
             long id = data.insert(workout);
+            assertEquals(1, data.updateNotes(id, "Заметка после тренировки"));
+            assertEquals(1, data.updateWorkout(id, workout.title, workout.date, "Работа над техникой", 45, true));
             var exercise = new TrainingStore.Exercise();
             exercise.workoutId = id;
             exercise.name = "=Присед";
@@ -46,8 +48,8 @@ public class TrainingExportTest {
             assertTrue(txt.toString().contains("Тренировка ног · 35 мин"));
             var csv = new StringWriter();
             TrainingExport.workouts(data, csv);
-            assertTrue(csv.toString().contains("\"Восстановление\",,,,\r\n"));
-            assertTrue(csv.toString().contains("\"'=Присед\",3,8,17.5\r\n"));
+            assertTrue(csv.toString().contains("\"Восстановление\",,,,,45,\"\",\"\"\r\n"));
+            assertTrue(csv.toString().contains("\"'=Присед\",3,8,17.5,45,\"Работа над техникой\",\"Заметка после тренировки\"\r\n"));
         } finally {
             db.close();
         }

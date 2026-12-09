@@ -15,7 +15,9 @@ public final class TrainingModel extends AndroidViewModel {
     final MutableLiveData<CoachState> coach = new MutableLiveData<>(new CoachState(false, null));
     String draft;
     boolean includeHistory;
-    final java.util.Map<Long, Boolean> workoutExpanded = new java.util.HashMap<>();
+    final MutableLiveData<SavedWorkout> workoutSaved = new MutableLiveData<>();
+    boolean savingWorkout;
+    record SavedWorkout(TrainingStore.Workout workout, boolean previewReminder) {}
     final java.util.Calendar journalDay = JournalQuery.startOfDay(java.util.Calendar.getInstance());
     String journalSearch = "";
     boolean searchAllDates;
@@ -45,11 +47,26 @@ public final class TrainingModel extends AndroidViewModel {
         return getApplication().getSharedPreferences("tempo", 0);
     }
 
-    void addWorkout(String title, long date) {
-        var workout = new TrainingStore.Workout();
-        workout.title = title;
-        workout.date = date;
-        write(() -> data.insert(workout), "Тренировка создана");
+    void saveWorkout(TrainingStore.Workout workout, boolean previewReminder) {
+        if (savingWorkout) return;
+        savingWorkout = true;
+        TrainingStore.IO.execute(() -> {
+            try {
+                if (workout.id == 0) workout.id = data.insert(workout);
+                else if (data.updateWorkout(workout.id, workout.title, workout.date, workout.description,
+                        workout.durationMinutes, workout.reminderRequested) == 0)
+                    throw new IllegalStateException("Workout no longer exists");
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    savingWorkout = false;
+                    workoutSaved.setValue(new SavedWorkout(workout, previewReminder));
+                });
+            } catch (RuntimeException failure) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    savingWorkout = false;
+                    notice.setValue("Не удалось сохранить тренировку.");
+                });
+            }
+        });
     }
 
     void addExercise(long id, String name, int sets, int reps, int grams) {
@@ -68,6 +85,12 @@ public final class TrainingModel extends AndroidViewModel {
         lastSets = sets;
         lastReps = reps;
         lastGrams = grams;
+    }
+
+    void saveNotes(long id, String notes) {
+        write(() -> {
+            if (data.updateNotes(id, notes) == 0) throw new IllegalStateException("Workout no longer exists");
+        }, "Заметки сохранены");
     }
 
     void removeWorkout(long id) { write(() -> data.deleteWorkout(id), "Тренировка удалена"); }
@@ -117,7 +140,7 @@ public final class TrainingModel extends AndroidViewModel {
         if (include) {
             prompt.append("\n\nНедавние упражнения из журнала (до 20):\n");
             var format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-            var rows = data.context();
+            var rows = data.context(System.currentTimeMillis());
             if (rows.isEmpty()) prompt.append("Записей пока нет.");
             for (var row : rows)
                 prompt.append(format.format(row.date)).append(" · ").append(row.title).append(" · ")

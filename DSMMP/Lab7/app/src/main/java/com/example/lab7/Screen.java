@@ -371,7 +371,7 @@ abstract class Screen extends AppCompatActivity {
         }
         ViewCompat.setAccessibilityPaneTitle(wrapper, title);
         dialog.setContentView(wrapper);
-        afterPanelDismiss(dialog, () -> {});
+        dialog.setOnDismissListener(d -> activePanels.remove(dialog));
         dialog.show();
         activePanels.add(dialog);
         var window = dialog.getWindow();
@@ -385,13 +385,6 @@ abstract class Screen extends AppCompatActivity {
         window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
         inner.requestFocus();
         return dialog;
-    }
-
-    void afterPanelDismiss(Dialog dialog, Runnable callback) {
-        dialog.setOnDismissListener(d -> {
-            activePanels.remove(dialog);
-            callback.run();
-        });
     }
 
     @Override protected void onDestroy() {
