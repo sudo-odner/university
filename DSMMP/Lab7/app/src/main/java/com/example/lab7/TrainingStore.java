@@ -75,6 +75,17 @@ final class TrainingStore {
             """)
         List<Recent> context();
 
+        @Query("SELECT * FROM Exchange ORDER BY id")
+        List<Exchange> exportChat();
+
+        @Query("""
+            SELECT w.title, w.date, e.name, coalesce(e.sets,0) AS sets,
+                   coalesce(e.reps,0) AS reps, coalesce(e.grams,0) AS grams
+            FROM Workout w LEFT JOIN Exercise e ON e.workoutId=w.id
+            ORDER BY w.date DESC,w.id DESC,e.id
+            """)
+        List<Recent> exportWorkouts();
+
         @Query("SELECT * FROM Exchange ORDER BY id DESC LIMIT :limit")
         LiveData<List<Exchange>> chat(int limit);
 

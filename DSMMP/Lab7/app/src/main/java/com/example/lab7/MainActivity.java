@@ -13,6 +13,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.Gravity;
 import android.widget.*;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
@@ -39,6 +40,34 @@ public final class MainActivity extends Screen {
     private LinearLayout coachFeedback;
     private com.google.android.material.button.MaterialButton send;
     private boolean updatingQuestion;
+
+    private final androidx.activity.result.ActivityResultLauncher<String> exportChat =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
+                    uri -> saveExport(uri, true));
+    private final androidx.activity.result.ActivityResultLauncher<String> exportWorkouts =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("text/csv"),
+                    uri -> saveExport(uri, false));
+
+    private void saveExport(android.net.Uri uri, boolean chat) {
+        if (uri == null) return;
+        var app = getApplicationContext();
+        var data = model.data;
+        TrainingStore.IO.execute(() -> {
+            String result;
+            try (var output = app.getContentResolver().openOutputStream(uri)) {
+                if (output == null) throw new java.io.IOException("Output unavailable");
+                try (var writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(output,
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+                    if (chat) TrainingExport.chat(data, writer);
+                    else TrainingExport.workouts(data, writer);
+                }
+                result = "Файл сохранён";
+            } catch (java.io.IOException | RuntimeException failure) {
+                result = "Не удалось сохранить файл. Выберите другое место.";
+            }
+            model.notice.postValue(result);
+        });
+    }
 
     @Override protected void attachBaseContext(Context base) {
         int savedMode = base.getSharedPreferences(APPEARANCE, MODE_PRIVATE)
@@ -95,7 +124,7 @@ public final class MainActivity extends Screen {
     }
 
     private void settings() {
-        page("Настройки", "Внешний вид приложения");
+        page("Настройки", "Внешний вид и данные");
         section(body, "Тема");
         var options = new RadioGroup(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -123,6 +152,14 @@ public final class MainActivity extends Screen {
             getSharedPreferences(APPEARANCE, MODE_PRIVATE).edit().putInt(NIGHT_MODE, mode).apply();
             getDelegate().setLocalNightMode(mode);
         });
+        section(body, "Данные");
+        var exports = card(body, false);
+        label(exports, "Сохранить копию", 17, ink, true);
+        space(exports, 6);
+        label(exports, "Выберите, куда сохранить файл.", 14, muted, false);
+        String day = date(System.currentTimeMillis(), "yyyy-MM-dd");
+        action(exports, "Журнал тренировок · CSV", false, () -> exportWorkouts.launch("tempo-workouts-" + day + ".csv"));
+        action(exports, "История чата · TXT", false, () -> exportChat.launch("tempo-chat-" + day + ".txt"));
     }
 
     private void journal() {
