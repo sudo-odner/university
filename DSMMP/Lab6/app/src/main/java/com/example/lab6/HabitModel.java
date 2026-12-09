@@ -22,6 +22,14 @@ public final class HabitModel extends AndroidViewModel {
         super(app);
         personalStore = new HabitRepository(HabitStore.db(app).data());
         store = personalStore;
+        HabitStore.IO.execute(() -> {
+            synchronized (CleanupWorker.LOCK) {
+                try { new MarkPhotos(app).removeOrphans(personalStore.data); }
+                catch (RuntimeException failure) {
+                    android.util.Log.w("MarkPhotos", "Photo cleanup will be retried later", failure);
+                }
+            }
+        });
         lastCategory = app.getSharedPreferences("entry", 0).getString("category", lastCategory);
     }
 
@@ -84,7 +92,16 @@ public final class HabitModel extends AndroidViewModel {
 
     void undo(long id, long day) {
         var data = store.data;
-        write(() -> data.undo(id, day) == 0 ? "Отметка уже снята" : "Отметка снята");
+        write(() -> {
+            if (data != personalStore.data)
+                return data.undo(id, day) == 0 ? "Отметка уже снята" : "Отметка снята";
+            synchronized (CleanupWorker.LOCK) {
+                Long recordedAt = data.markTimestamp(id, day);
+                if (recordedAt == null || data.undo(id, day) == 0) return "Отметка уже снята";
+                new MarkPhotos(getApplication()).delete(id, day, recordedAt);
+                return "Отметка снята";
+            }
+        });
     }
 
     private void write(java.util.function.Supplier<String> action) {

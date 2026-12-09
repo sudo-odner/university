@@ -54,7 +54,7 @@ final class HabitStore {
     }
 
     public static class History {
-        public long habitId, day;
+        public long habitId, day, recordedAt;
         public String name, category;
     }
 
@@ -70,6 +70,8 @@ final class HabitStore {
         @Insert void addMarks(List<Mark> marks);
         @Query("DELETE FROM Habit") void deleteHabits();
         @Query("DELETE FROM Mark WHERE habitId=:id AND day=:day") int undo(long id, long day);
+        @Query("SELECT recordedAt FROM Mark WHERE habitId=:id AND day=:day")
+        Long markTimestamp(long id, long day);
 
         @Query("""
             SELECT h.id, h.name, h.category, h.createdDay, COUNT(m.day) AS done,
@@ -88,7 +90,7 @@ final class HabitStore {
         LiveData<List<MarkDay>> days(long today);
 
         @Query("""
-            SELECT m.habitId, m.day, h.name, h.category FROM Mark m
+            SELECT m.habitId, m.day, m.recordedAt, h.name, h.category FROM Mark m
               JOIN Habit h ON h.id=m.habitId
              WHERE h.searchName LIKE :pattern ESCAPE char(92) AND (:category='' OR h.category=:category)
              ORDER BY m.day DESC, m.habitId DESC LIMIT :limit
@@ -96,7 +98,7 @@ final class HabitStore {
         LiveData<List<History>> history(String pattern, String category, int limit);
 
         @Query("""
-            SELECT m.habitId, m.day, h.name, h.category FROM Mark m JOIN Habit h ON h.id=m.habitId
+            SELECT m.habitId, m.day, m.recordedAt, h.name, h.category FROM Mark m JOIN Habit h ON h.id=m.habitId
             ORDER BY m.day DESC, m.habitId DESC
             """)
         List<History> export();

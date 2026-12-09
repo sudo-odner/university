@@ -52,12 +52,18 @@ public final class CleanupWorker extends Worker {
         Context context = getApplicationContext();
         synchronized (LOCK) {
             var prefs = prefs(context);
+            var data = HabitStore.db(context).data();
+            var photos = new MarkPhotos(context);
+            try {
+                if (!photos.removeOrphans(data)) return Result.retry();
+            } catch (RuntimeException storageFailure) {
+                return Result.retry();
+            }
             int days = prefs.getInt("days", 0);
             if (days == 0 || !canNotify(context)) {
                 prefs.edit().remove("announced").remove("cutoff").apply();
                 return Result.success();
             }
-            var data = HabitStore.db(context).data();
             long cutoff = Days.today() - days + 1;
             long announced = prefs.getLong("announced", 0);
             long pending = prefs.getLong("cutoff", Long.MIN_VALUE);
@@ -68,6 +74,7 @@ public final class CleanupWorker extends Worker {
                     data.clear(pending, announced);
                     prefs.edit().remove("announced").remove("cutoff").apply();
                     NotificationManagerCompat.from(context).cancel(NOTICE);
+                    if (!photos.removeOrphans(data)) return Result.retry();
                 }
                 int count = data.expired(cutoff);
                 if (count == 0) return Result.success();

@@ -2,6 +2,7 @@ package com.example.lab6;
 
 import android.content.Intent;
 import android.os.Build;
+import android.provider.CalendarContract;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,6 +11,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.*;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.chip.Chip;
@@ -30,6 +32,33 @@ public final class MainActivity extends Screen {
     private LiveData<?> listSource, streakSource, chartSource;
     private List<HabitStore.Progress> progress;
     private Map<Long, HabitModel.Streak> streaks = Collections.emptyMap();
+
+    private long photoHabit, photoDay, photoTimestamp;
+
+    private final androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> photoPicker =
+            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
+                if (uri == null || photoHabit == 0) return;
+                long id = photoHabit, day = photoDay, stamp = photoTimestamp;
+                photoHabit = 0;
+                var app = getApplicationContext();
+                var data = model.personalStore.data;
+                HabitStore.IO.execute(() -> {
+                    String result;
+                    synchronized (CleanupWorker.LOCK) {
+                        try {
+                            if (!Objects.equals(data.markTimestamp(id, day), stamp))
+                                result = "Отметка уже удалена";
+                            else {
+                                new MarkPhotos(app).save(app, uri, id, day, stamp);
+                                result = "Фото сохранено в отметке";
+                            }
+                        } catch (Exception failure) {
+                            result = "Не удалось сохранить фото. Выберите изображение до 12 МБ.";
+                        }
+                    }
+                    model.message.postValue(result);
+                });
+            });
 
     private final androidx.activity.result.ActivityResultLauncher<String> permission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> open(2));
@@ -65,6 +94,11 @@ public final class MainActivity extends Screen {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         model = new ViewModelProvider(this).get(HabitModel.class);
+        if (state != null) {
+            photoHabit = state.getLong("photoHabit");
+            photoDay = state.getLong("photoDay");
+            photoTimestamp = state.getLong("photoTimestamp");
+        }
         model.message.observe(this, message -> {
             if (message != null) {
                 toast(message);
@@ -85,6 +119,9 @@ public final class MainActivity extends Screen {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab", tab);
+        state.putLong("photoHabit", photoHabit);
+        state.putLong("photoDay", photoDay);
+        state.putLong("photoTimestamp", photoTimestamp);
         super.onSaveInstanceState(state);
     }
 
@@ -326,12 +363,50 @@ public final class MainActivity extends Screen {
             }
             var entry = row(group, sameDay);
             rowCopy(entry, R.drawable.ic_check, item.name, item.category);
+            if (!model.isDemo())
+                textAction(rowIcon(entry, R.drawable.ic_photo, "Фото отметки: " + item.name,
+                        false, () -> showMarkPhoto(item)));
             textAction(rowIcon(entry, R.drawable.ic_undo, "Снять отметку: " + item.name,
                     false, () -> confirmUndo(item.habitId, item.name, item.day)));
         }
         if (rows.size() > model.limit) action(list, "Показать ещё", false, () -> {
             model.limit += 40;
             bindList();
+        });
+    }
+
+    private void showMarkPhoto(HabitStore.History item) {
+        var data = model.personalStore.data;
+        var photos = new MarkPhotos(getApplicationContext());
+        HabitStore.IO.execute(() -> {
+            android.graphics.Bitmap bitmap;
+            synchronized (CleanupWorker.LOCK) {
+                bitmap = photos.load(item.habitId, item.day, item.recordedAt);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || tab != 1 || model.isDemo()) return;
+                var content = dialogBody();
+                label(content, item.name + " · " + Days.display(item.day), 15, muted, true);
+                space(content, 12);
+                if (bitmap == null) {
+                    label(content, "К отметке пока нет фото.", 15, muted, false);
+                } else {
+                    var preview = new ImageView(this);
+                    preview.setImageBitmap(bitmap);
+                    preview.setContentDescription("Фото отметки");
+                    preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    content.addView(preview, new LinearLayout.LayoutParams(-1, dp(240)));
+                }
+                panel(R.drawable.ic_photo, "Фото отметки", content, "Закрыть",
+                        bitmap == null ? "Добавить фото" : "Заменить фото", false, () -> {
+                            photoHabit = item.habitId;
+                            photoDay = item.day;
+                            photoTimestamp = item.recordedAt;
+                            photoPicker.launch(new PickVisualMediaRequest.Builder()
+                                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+                            return true;
+                        });
+            });
         });
     }
 
@@ -399,6 +474,8 @@ public final class MainActivity extends Screen {
         label(content, habit.name, 17, accent, true);
         var picker = new DayGrid(this, now, Days.calendar(habit.createdDay), now);
         content.addView(picker);
+        if (!model.isDemo()) textAction(action(content, "Напомнить о привычке завтра", false,
+                () -> planReminder(habit.name)));
         panel(R.drawable.ic_calendar, "Отметка за день", content, "Отмена", "Отметить", false, () -> {
             Calendar chosen = picker.selection();
             Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
@@ -406,6 +483,42 @@ public final class MainActivity extends Screen {
             utc.set(chosen.get(Calendar.YEAR), chosen.get(Calendar.MONTH), chosen.get(Calendar.DAY_OF_MONTH));
             model.mark(habit.id, habit.createdDay, utc.getTimeInMillis()/86_400_000L);
             return true;
+        });
+    }
+
+    private void planReminder(String habit) {
+        var when = Calendar.getInstance();
+        when.add(Calendar.DAY_OF_YEAR, 1);
+        when.set(Calendar.HOUR_OF_DAY, 9);
+        when.set(Calendar.MINUTE, 0);
+        when.set(Calendar.SECOND, 0);
+        when.set(Calendar.MILLISECOND, 0);
+        long start = when.getTimeInMillis();
+        var content = dialogBody();
+        detail(content, R.drawable.ic_bell, habit, ink);
+        space(content, 8);
+        label(content, Days.display(Days.today() + 1) + " · 09:00", 16, accent, true);
+        space(content, 8);
+        label(content, "В календаре можно изменить время, выбрать напоминание и сохранить событие.",
+                14, muted, false);
+        var error = label(content, "", 14, danger, true);
+        panel(R.drawable.ic_calendar, "Напоминание о привычке", content, "Отмена", "Открыть календарь", false, () -> {
+            if (start <= System.currentTimeMillis()) {
+                error.setText("Предложенное время прошло. Откройте форму заново.");
+                return false;
+            }
+            var intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, habit)
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 15 * 60_000L)
+                    .putExtra(CalendarContract.Events.HAS_ALARM, true);
+            try {
+                startActivity(intent);
+                return true;
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                error.setText("Приложение календаря недоступно");
+                return false;
+            }
         });
     }
 
