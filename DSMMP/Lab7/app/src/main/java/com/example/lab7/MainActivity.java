@@ -31,6 +31,15 @@ public final class MainActivity extends Screen {
     private TrainingModel model;
     private LiveData<?> rows;
     private LinearLayout list;
+    private static final int WORKOUTS_PER_PAGE = 12;
+    private final android.os.Handler journalHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable runJournalSearch = this::observeWorkouts;
+    private LiveData<List<Long>> weekDates;
+    private LinearLayout weekDays;
+    private com.google.android.material.button.MaterialButton selectedDate;
+    private com.google.android.material.button.MaterialButton nextWeek;
+    private EditText journalInput;
+    private CheckBox allDates;
     private EditText question;
     private LinearLayout composer;
     private Switch journalContext;
@@ -79,6 +88,12 @@ public final class MainActivity extends Screen {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         model = new ViewModelProvider(this).get(TrainingModel.class);
+        if (state != null && state.containsKey("journalDate")) {
+            model.journalDay.setTimeInMillis(state.getLong("journalDate"));
+            model.journalSearch = state.getString("journalSearch", "");
+            model.searchAllDates = state.getBoolean("searchAllDates");
+            model.journalPage = state.getInt("journalPage");
+        }
         model.notice.observe(this, value -> {
             if (value != null) {
                 toast(value);
@@ -91,6 +106,10 @@ public final class MainActivity extends Screen {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab", tab);
+        state.putLong("journalDate", model.journalDay.getTimeInMillis());
+        state.putString("journalSearch", model.journalSearch);
+        state.putBoolean("searchAllDates", model.searchAllDates);
+        state.putInt("journalPage", model.journalPage);
         super.onSaveInstanceState(state);
     }
 
@@ -103,7 +122,15 @@ public final class MainActivity extends Screen {
 
     @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_calendar, R.drawable.ic_settings}; }
 
+    @Override protected void onDestroy() {
+        journalHandler.removeCallbacks(runJournalSearch);
+        super.onDestroy();
+    }
+
     @Override void open(int index) {
+        journalHandler.removeCallbacks(runJournalSearch);
+        if (weekDates != null) weekDates.removeObservers(this);
+        weekDates = null;
         if (rows != null) rows.removeObservers(this);
         rows = null;
         tab = index;
@@ -164,44 +191,192 @@ public final class MainActivity extends Screen {
 
     private void journal() {
         page("Темп", "Журнал тренировок");
+        var calendar = card(body, false);
+        var header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        calendar.addView(header, new LinearLayout.LayoutParams(-1,-2));
+        textAction(rowIcon(header, R.drawable.ic_previous, "Предыдущая неделя", false,
+                () -> moveWeek(-7)));
+        selectedDate = iconButton(button("", false, () -> {
+            var chosen = (Calendar) model.journalDay.clone();
+            selectDate(chosen, false, () -> selectJournalDay(chosen));
+        }), R.drawable.ic_calendar);
+        textAction(selectedDate);
+        selectedDate.setPaddingRelative(dp(4),dp(8),dp(4),dp(8));
+        header.addView(selectedDate, new LinearLayout.LayoutParams(0,-2,1));
+        nextWeek = rowIcon(header, R.drawable.ic_next, "Следующая неделя", false, () -> moveWeek(7));
+        textAction(nextWeek);
+
+        weekDays = new LinearLayout(this);
+        calendar.addView(weekDays, new LinearLayout.LayoutParams(-1,-2));
+        bindWeek();
+
+        var searchLine = new LinearLayout(this);
+        searchLine.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(searchLine);
+        var searchField = column();
+        searchLine.addView(searchField, new LinearLayout.LayoutParams(0,-2,1));
+        journalInput = field(searchField, "Поиск тренировки или упражнения", 80, TEXT);
+        ((LinearLayout.LayoutParams) journalInput.getLayoutParams()).bottomMargin = 0;
+        journalInput.setSingleLine(true);
+        journalInput.setText(model.journalSearch);
+        var clear = rowIcon(searchLine, R.drawable.ic_clear, "Очистить поиск", false,
+                () -> journalInput.setText(""));
+        clear.setVisibility(model.journalSearch.isEmpty() ? View.GONE : View.VISIBLE);
+        allDates = new CheckBox(this);
+        allDates.setText("Искать по всем датам");
+        allDates.setTextColor(ink);
+        allDates.setMinHeight(dp(48));
+        allDates.setChecked(model.searchAllDates);
+        allDates.setVisibility(model.journalSearch.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        body.addView(allDates);
+        allDates.setOnCheckedChangeListener((button, enabled) -> {
+            model.searchAllDates = enabled;
+            model.journalPage = 0;
+            observeWorkouts();
+        });
+        journalInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                model.journalSearch = s.toString();
+                boolean empty = model.journalSearch.trim().isEmpty();
+                allDates.setVisibility(empty ? View.GONE : View.VISIBLE);
+                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+                if (empty) allDates.setChecked(false);
+                model.journalPage = 0;
+                journalHandler.removeCallbacks(runJournalSearch);
+                journalHandler.postDelayed(runJournalSearch, 220);
+            }
+            public void afterTextChanged(Editable s) {}
+        });
+
         iconButton(action(body, "Новая тренировка", true, this::newWorkout), R.drawable.ic_add);
-        space(body, 12);
+        space(body, 8);
         list = column();
         body.addView(list);
         observeWorkouts();
     }
 
+    private void moveWeek(int delta) {
+        var target = JournalQuery.plusDays(model.journalDay, delta);
+        var today = JournalQuery.startOfDay(Calendar.getInstance());
+        selectJournalDay(target.after(today) ? today : target);
+    }
+
+    private void selectJournalDay(Calendar day) {
+        model.journalDay.setTimeInMillis(JournalQuery.startOfDay(day).getTimeInMillis());
+        model.journalPage = 0;
+        if (allDates.isChecked()) allDates.setChecked(false);
+        else observeWorkouts();
+        bindWeek();
+    }
+
+    private void bindWeek() {
+        if (weekDates != null) weekDates.removeObservers(this);
+        Calendar monday = JournalQuery.monday(model.journalDay);
+        Calendar nextMonday = JournalQuery.plusDays(monday, 7);
+        Calendar today = JournalQuery.startOfDay(Calendar.getInstance());
+        selectedDate.setText(date(model.journalDay.getTimeInMillis(), "d MMMM yyyy"));
+        selectedDate.setContentDescription("Выбрать дату, "
+                + date(model.journalDay.getTimeInMillis(), "d MMMM yyyy"));
+        nextWeek.setEnabled(!nextMonday.after(today));
+        renderWeek(monday, today, java.util.Collections.emptySet());
+        weekDates = model.data.workoutDates(monday.getTimeInMillis(), nextMonday.getTimeInMillis());
+        weekDates.observe(this, dates -> {
+            var marked = new java.util.HashSet<Long>();
+            for (long millis : dates) {
+                var day = Calendar.getInstance();
+                day.setTimeInMillis(millis);
+                marked.add(JournalQuery.startOfDay(day).getTimeInMillis());
+            }
+            renderWeek(monday, today, marked);
+        });
+    }
+
+    private void renderWeek(Calendar monday, Calendar today, java.util.Set<Long> marked) {
+        weekDays.removeAllViews();
+        for (int i = 0; i < 7; i++) {
+            Calendar day = JournalQuery.plusDays(monday, i);
+            long millis = day.getTimeInMillis();
+            boolean active = millis == model.journalDay.getTimeInMillis();
+            boolean enabled = !day.after(today);
+            boolean hasWorkouts = marked.contains(millis);
+            var tile = column();
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(0, dp(8), 0, dp(8));
+            tile.setMinimumHeight(dp(64));
+            tile.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(tint),
+                    round(active ? accent : surface, 14), null));
+            int color = active ? onAccent : enabled ? ink : muted;
+            var weekday = label(tile, date(millis, "EE"), 12, color, false);
+            var number = label(tile, String.valueOf(day.get(Calendar.DAY_OF_MONTH)), 17, color, true);
+            weekday.setGravity(Gravity.CENTER);
+            number.setGravity(Gravity.CENTER);
+            weekday.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            number.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            space(tile, 4);
+            var dot = new View(this);
+            dot.setBackground(round(active ? onAccent : accent, 4));
+            dot.setVisibility(hasWorkouts ? View.VISIBLE : View.INVISIBLE);
+            tile.addView(dot, new LinearLayout.LayoutParams(dp(5), dp(5)));
+            tile.setContentDescription(date(millis, "EEEE, d MMMM yyyy")
+                    + (hasWorkouts ? ", есть тренировки" : ""));
+            tile.setSelected(active);
+            if (enabled) {
+                tile.setOnClickListener(view -> selectJournalDay(day));
+                tile.setFocusable(true);
+            }
+            tile.setEnabled(enabled);
+            tile.setAlpha(enabled ? 1f : .65f);
+            weekDays.addView(tile, new LinearLayout.LayoutParams(0,-1,1));
+        }
+    }
+
     private void observeWorkouts() {
+        if (tab != 0) return;
+        journalHandler.removeCallbacks(runJournalSearch);
         if (rows != null) rows.removeObservers(this);
-        var source = model.data.sessions(model.workoutLimit + 1);
+        String pattern = JournalQuery.pattern(model.journalSearch);
+        boolean acrossDates = model.searchAllDates && !pattern.isEmpty();
+        long start = acrossDates ? Long.MIN_VALUE : model.journalDay.getTimeInMillis();
+        long end = acrossDates ? Long.MAX_VALUE : JournalQuery.plusDays(model.journalDay, 1).getTimeInMillis();
+        var source = model.data.sessions(start, end, pattern, WORKOUTS_PER_PAGE + 1,
+                model.journalPage * WORKOUTS_PER_PAGE);
         rows = source;
         source.observe(this, this::renderWorkoutList);
     }
 
     private void renderWorkoutList(List<TrainingStore.Session> all) {
         list.removeAllViews();
+        if (all.isEmpty() && model.journalPage > 0) {
+            model.journalPage--;
+            observeWorkouts();
+            return;
+        }
+        boolean searching = !model.journalSearch.trim().isEmpty();
         if (all.isEmpty()) {
             var empty = card(list, true);
-            label(empty, "Начните с первой тренировки", 21, ink, true);
-            label(empty, "Создайте тренировку и добавьте упражнения с подходами, повторениями и весом.", 15, muted, false);
+            label(empty, searching ? "Ничего не найдено" : "В этот день тренировок нет", 20, ink, true);
+            space(empty, 8);
+            label(empty, searching ? "Попробуйте изменить запрос или выбрать другой день."
+                    : "Выберите дату с отметкой в календаре или добавьте тренировку.", 15, muted, false);
+            return;
         }
-        String currentMonth = null;
-        for (int i = 0; i < Math.min(all.size(), model.workoutLimit); i++) {
+        boolean more = all.size() > WORKOUTS_PER_PAGE;
+        if (model.journalPage > 0 || more) journalPagination(more);
+        section(list, model.searchAllDates && searching ? "Результаты по всем датам" : "Тренировки за день");
+        for (int i = 0; i < Math.min(all.size(), WORKOUTS_PER_PAGE); i++) {
             var session = all.get(i);
-            String month = date(session.workout.date, "LLLL yyyy");
-            if (!month.equals(currentMonth)) {
-                currentMonth = month;
-                section(list, month.substring(0,1).toUpperCase(Locale.forLanguageTag("ru")) + month.substring(1));
-            }
             var group = group(list);
             var header = row(group, false);
             int totalSets = 0;
             for (var exercise : session.exercises) totalSets += exercise.sets;
             var heading = rowCopy(header, R.drawable.ic_weights, session.workout.title,
-                    date(session.workout.date, "d MMMM") + "  ·  Упр. " + session.exercises.size());
+                    date(session.workout.date, model.searchAllDates && searching ? "d MMMM yyyy" : "d MMMM") + "  ·  Упр. " + session.exercises.size());
             space(heading, 5);
             label(heading, "Подходы  " + totalSets, 13, accent, true);
-            boolean expanded = Boolean.TRUE.equals(model.workoutExpanded.getOrDefault(session.workout.id, i == 0));
+            boolean expanded = Boolean.TRUE.equals(model.workoutExpanded.getOrDefault(session.workout.id, i == 0 || searching));
             textAction(rowIcon(header, R.drawable.ic_delete, "Удалить тренировку: " + session.workout.title,
                     false, () -> confirm("Удалить тренировку?", session.workout.title,
                             "Все упражнения этой тренировки будут удалены из журнала.",
@@ -240,10 +415,28 @@ public final class MainActivity extends Screen {
             textAction(add);
             footer.addView(add, new LinearLayout.LayoutParams(-1,-2));
         }
-        if (all.size() > model.workoutLimit) action(list, "Показать ещё", false, () -> {
-            model.workoutLimit += 20;
-            observeWorkouts();
-        });
+    }
+
+    private void journalPagination(boolean more) {
+        var navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER_VERTICAL);
+        list.addView(navigation, new LinearLayout.LayoutParams(-1,-2));
+        var previous = rowIcon(navigation, R.drawable.ic_previous, "Предыдущая страница", false,
+                () -> changeJournalPage(-1));
+        previous.setEnabled(model.journalPage > 0);
+        var page = new TextView(this);
+        page.setText("Страница " + (model.journalPage + 1));
+        page.setTextColor(muted);
+        page.setGravity(Gravity.CENTER);
+        navigation.addView(page, new LinearLayout.LayoutParams(0,-2,1));
+        var next = rowIcon(navigation, R.drawable.ic_next, "Следующая страница", false,
+                () -> changeJournalPage(1));
+        next.setEnabled(more);
+    }
+
+    private void changeJournalPage(int delta) {
+        model.journalPage += delta;
+        observeWorkouts();
     }
 
     private void newWorkout() {
@@ -254,7 +447,7 @@ public final class MainActivity extends Screen {
         title.setSingleLine(true);
         title.setText("Тренировка");
         title.selectAll();
-        var when = Calendar.getInstance();
+        var when = (Calendar) model.journalDay.clone();
         fieldLabel(content, "Дата тренировки");
         var pick = iconButton(action(content, date(when.getTimeInMillis(), "d MMMM yyyy"),
                 false, () -> {}), R.drawable.ic_calendar);
@@ -267,6 +460,8 @@ public final class MainActivity extends Screen {
                 return false;
             }
             model.addWorkout(name, when.getTimeInMillis());
+            if (!model.journalSearch.isEmpty()) journalInput.setText("");
+            selectJournalDay(when);
             return true;
         });
     }

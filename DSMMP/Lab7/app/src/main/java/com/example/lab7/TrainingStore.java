@@ -11,14 +11,20 @@ import java.util.concurrent.ExecutorService;
 final class TrainingStore {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static Database database;
+    private static final androidx.room.migration.Migration INDEX_WORKOUT_DATE =
+            new androidx.room.migration.Migration(1, 2) {
+                @Override public void migrate(@NonNull androidx.sqlite.db.SupportSQLiteDatabase db) {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_Workout_date ON Workout(date)");
+                }
+            };
 
     static synchronized Data data(Context context) {
         if (database == null) database = Room.databaseBuilder(context.getApplicationContext(),
-                Database.class, "tempo.db").build();
+                Database.class, "tempo.db").addMigrations(INDEX_WORKOUT_DATE).build();
         return database.data();
     }
 
-    @Entity
+    @Entity(indices = @Index("date"))
     public static class Workout {
         @PrimaryKey(autoGenerate = true) public long id;
         @NonNull public String title = "";
@@ -65,8 +71,18 @@ final class TrainingStore {
         @Query("DELETE FROM Exercise WHERE id=:id") int deleteExercise(long id);
 
         @Transaction
-        @Query("SELECT * FROM Workout ORDER BY date DESC,id DESC LIMIT :limit")
-        LiveData<List<Session>> sessions(int limit);
+        @Query("""
+            SELECT w.* FROM Workout w
+            WHERE w.date >= :start AND w.date < :end
+              AND (:pattern = '' OR w.title GLOB :pattern OR EXISTS (
+                    SELECT 1 FROM Exercise e WHERE e.workoutId = w.id AND e.name GLOB :pattern
+              ))
+            ORDER BY w.date DESC,w.id DESC LIMIT :limit OFFSET :offset
+            """)
+        LiveData<List<Session>> sessions(long start, long end, String pattern, int limit, int offset);
+
+        @Query("SELECT DISTINCT date FROM Workout WHERE date >= :start AND date < :end")
+        LiveData<List<Long>> workoutDates(long start, long end);
 
         @Query("""
             SELECT w.title, w.date, e.name, e.sets, e.reps, e.grams
@@ -91,7 +107,7 @@ final class TrainingStore {
 
     }
 
-    @androidx.room.Database(entities = {Workout.class, Exercise.class, Exchange.class}, version = 1, exportSchema = false)
+    @androidx.room.Database(entities = {Workout.class, Exercise.class, Exchange.class}, version = 2, exportSchema = false)
     public abstract static class Database extends RoomDatabase {
         abstract Data data();
     }

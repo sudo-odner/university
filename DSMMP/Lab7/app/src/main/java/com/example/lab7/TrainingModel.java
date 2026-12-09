@@ -16,7 +16,10 @@ public final class TrainingModel extends AndroidViewModel {
     String draft;
     boolean includeHistory;
     final java.util.Map<Long, Boolean> workoutExpanded = new java.util.HashMap<>();
-    int workoutLimit = 20, chatLimit = 10;
+    final java.util.Calendar journalDay = JournalQuery.startOfDay(java.util.Calendar.getInstance());
+    String journalSearch = "";
+    boolean searchAllDates;
+    int journalPage, chatLimit = 10;
     String lastExercise = "";
     int lastSets = 3, lastReps = 10, lastGrams = 0;
 
