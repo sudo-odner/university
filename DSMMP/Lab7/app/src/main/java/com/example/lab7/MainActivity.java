@@ -4,6 +4,7 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.ContentUris;
+import android.content.Context;
 import android.os.Bundle;
 import android.provider.CalendarContract;
 import android.text.Editable;
@@ -12,6 +13,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.Gravity;
 import android.widget.*;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
 import java.math.BigDecimal;
@@ -23,6 +25,8 @@ import java.util.Locale;
 public final class MainActivity extends Screen {
     private static final int TEXT = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
     private static final int NUMBER = InputType.TYPE_CLASS_NUMBER;
+    private static final String APPEARANCE = "appearance";
+    private static final String NIGHT_MODE = "night_mode";
     private TrainingModel model;
     private LiveData<?> rows;
     private LinearLayout list;
@@ -35,6 +39,13 @@ public final class MainActivity extends Screen {
     private LinearLayout coachFeedback;
     private com.google.android.material.button.MaterialButton send;
     private boolean updatingQuestion;
+
+    @Override protected void attachBaseContext(Context base) {
+        int savedMode = base.getSharedPreferences(APPEARANCE, MODE_PRIVATE)
+                .getInt(NIGHT_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        getDelegate().setLocalNightMode(savedMode);
+        super.attachBaseContext(base);
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -59,9 +70,9 @@ public final class MainActivity extends Screen {
         model.saveDraft();
     }
 
-    @Override String[] tabs() { return new String[]{"Журнал","ИИ-тренер","Календарь"}; }
+    @Override String[] tabs() { return new String[]{"Журнал","ИИ-тренер","Календарь","Настройки"}; }
 
-    @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_calendar}; }
+    @Override int[] tabIcons() { return new int[]{R.drawable.ic_weights, R.drawable.ic_spark, R.drawable.ic_calendar, R.drawable.ic_settings}; }
 
     @Override void open(int index) {
         if (rows != null) rows.removeObservers(this);
@@ -79,7 +90,39 @@ public final class MainActivity extends Screen {
             case 0 -> journal();
             case 1 -> coach();
             case 2 -> planning();
+            case 3 -> settings();
         }
+    }
+
+    private void settings() {
+        page("Настройки", "Внешний вид приложения");
+        section(body, "Тема");
+        var options = new RadioGroup(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        group(body).addView(options, new LinearLayout.LayoutParams(-1,-2));
+        int[] modes = {AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+                AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES};
+        String[] labels = {"Как в системе", "Светлая", "Тёмная"};
+        int activeMode = getDelegate().getLocalNightMode();
+        for (int i = 0; i < modes.length; i++) {
+            var option = new androidx.appcompat.widget.AppCompatRadioButton(this);
+            option.setId(View.generateViewId());
+            option.setMinHeight(dp(56));
+            option.setPaddingRelative(dp(16), dp(8), dp(16), dp(8));
+            option.setCompoundDrawablePadding(dp(8));
+            option.setText(labels[i]);
+            option.setTextColor(ink);
+            option.setTextSize(16);
+            option.setSupportButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+            options.addView(option, new RadioGroup.LayoutParams(-1,-2));
+            if (modes[i] == activeMode) options.check(option.getId());
+        }
+        options.setOnCheckedChangeListener((group, id) -> {
+            if (id == View.NO_ID) return;
+            int mode = modes[group.indexOfChild(group.findViewById(id))];
+            getSharedPreferences(APPEARANCE, MODE_PRIVATE).edit().putInt(NIGHT_MODE, mode).apply();
+            getDelegate().setLocalNightMode(mode);
+        });
     }
 
     private void journal() {
