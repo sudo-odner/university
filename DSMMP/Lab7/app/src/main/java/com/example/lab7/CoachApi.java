@@ -4,7 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -35,18 +37,31 @@ final class CoachApi {
 
     static final class Request {
         final String model = BuildConfig.AI_MODEL;
-        final int max_tokens = 650;
+        final int max_tokens;
         final List<Message> messages;
-        Request(List<Message> messages) { this.messages = messages; }
+        final Map<String, Boolean> reasoning;
+
+        Request(List<Message> messages, boolean openRouter) {
+            this.messages = messages;
+            max_tokens = openRouter ? 1024 : 650;
+            reasoning = openRouter ? Collections.singletonMap("enabled", false) : null;
+        }
     }
 
     static final class Reply {
         String model;
         List<Choice> choices;
+        ProviderError error;
     }
 
     static final class Choice {
         Message message;
+        String finish_reason;
+        ProviderError error;
+    }
+
+    static final class ProviderError {
+        int code;
     }
 
     static final class Suggestion {
@@ -65,7 +80,8 @@ final class CoachApi {
 
     static Suggestion ask(List<Message> messages, String apiKey) throws Failure {
         HttpUrl endpoint = HttpUrl.parse(BuildConfig.AI_BASE_URL);
-        if (endpoint != null && "openrouter.ai".equals(endpoint.host()) && apiKey.isEmpty())
+        boolean openRouter = endpoint != null && "openrouter.ai".equals(endpoint.host());
+        if (openRouter && apiKey.isEmpty())
             throw new Failure("Добавьте ключ OpenRouter в настройках «Темпа».");
         if (endpoint == null || !endpoint.encodedPath().endsWith("/") || endpoint.query() != null
                 || endpoint.fragment() != null || !endpoint.username().isEmpty() || !endpoint.password().isEmpty()
@@ -89,19 +105,12 @@ final class CoachApi {
         Service service = new Retrofit.Builder().baseUrl(endpoint).client(client)
                 .addConverterFactory(GsonConverterFactory.create()).build().create(Service.class);
         try {
-            var response = service.complete(new Request(messages)).execute();
+            var response = service.complete(new Request(messages, openRouter)).execute();
             if (!response.isSuccessful()) {
                 if (response.errorBody() != null) response.errorBody().close();
                 throw new Failure(httpError(response.code()));
             }
-            Reply body = response.body();
-            if (body == null || body.choices == null || body.choices.isEmpty() || body.choices.get(0) == null
-                    || body.choices.get(0).message == null)
-                throw new Failure("Тренер вернул пустой ответ. Можно повторить запрос.");
-            var suggestion = parse(body.choices.get(0).message.content);
-            if (body.model != null && !body.model.isEmpty() && body.model.length() <= 100)
-                suggestion.providerModel = body.model;
-            return suggestion;
+            return readReply(response.body());
         } catch (SocketTimeoutException failure) {
             throw new Failure("Тренер занял слишком много времени. Попробуйте ещё раз.");
         } catch (java.io.InterruptedIOException failure) {
@@ -115,9 +124,28 @@ final class CoachApi {
         }
     }
 
+    static Suggestion readReply(Reply body) throws Failure {
+        if (body != null && body.error != null) throw new Failure(httpError(body.error.code));
+        if (body == null || body.choices == null || body.choices.isEmpty() || body.choices.get(0) == null)
+            throw emptyReply();
+        Choice choice = body.choices.get(0);
+        if (choice.error != null) throw new Failure(httpError(choice.error.code));
+        if ("error".equals(choice.finish_reason)) throw new Failure(httpError(502));
+        if ("length".equals(choice.finish_reason))
+            throw new Failure("Ответ достиг лимита длины. Попробуйте задать более узкий вопрос.");
+        var suggestion = parse(choice.message == null ? null : choice.message.content);
+        if (body.model != null && !body.model.isEmpty() && body.model.length() <= 100)
+            suggestion.providerModel = body.model;
+        return suggestion;
+    }
+
+    private static Failure emptyReply() {
+        return new Failure("Тренер вернул пустой ответ. Можно повторить запрос.");
+    }
+
     static Suggestion parse(String original) throws Failure {
         if (original == null || original.trim().isEmpty())
-            throw new Failure("Тренер вернул пустой ответ. Можно повторить запрос.");
+            throw emptyReply();
         String text = original.trim();
         if (text.startsWith("```") && text.endsWith("```") && text.indexOf('\n') >= 0)
             text = text.substring(text.indexOf('\n') + 1, text.length()-3).trim();
@@ -130,7 +158,7 @@ final class CoachApi {
             result.answer = text;
         }
         if (result == null || result.answer == null || result.answer.trim().isEmpty())
-            throw new Failure("Тренер вернул пустой ответ. Можно повторить запрос.");
+            throw emptyReply();
         result.answer = result.answer.trim();
         if (result.answer.length() > 6000) throw new Failure("Ответ слишком длинный. Задайте более узкий вопрос.");
         if (result.nextTitle != null) result.nextTitle = result.nextTitle.trim().replaceAll("\\s+", " ");

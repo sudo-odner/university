@@ -223,8 +223,11 @@ public final class MainActivity extends Screen {
         label(models, "На телефоне", 17, ink, true);
         space(models, 6);
         localModelStatus = label(models, "", 14, muted, false);
-        importModelButton = action(models, "Импортировать Gemma 3 1B", false,
-                () -> modelPicker.launch(new String[]{"*/*"}));
+        importModelButton = null;
+        if (!model.localCoach.hasBundledModel()) {
+            importModelButton = action(models, "Импортировать Gemma 3 270M", false,
+                    () -> modelPicker.launch(new String[]{"*/*"}));
+        }
         renderModelSettings();
         section(body, "Данные");
         var exports = card(body, false);
@@ -237,13 +240,12 @@ public final class MainActivity extends Screen {
     }
 
     private void renderModelSettings() {
-        if (localModelStatus == null || importModelButton == null || cloudKeyButton == null) return;
+        if (localModelStatus == null || cloudKeyButton == null) return;
         cloudKeyButton.setText(model.cloudKey().isEmpty() ? "Добавить ключ OpenRouter" : "Изменить ключ OpenRouter");
         boolean importing = Boolean.TRUE.equals(model.importingModel.getValue());
         localModelStatus.setText(importing ? "Копируем файл модели…"
-                : model.localCoach.available() ? "Gemma 3 1B импортирована"
-                : "Импортируйте файл Gemma 3 1B · около 555 МБ");
-        importModelButton.setEnabled(!importing);
+                : model.localCoach.status());
+        if (importModelButton != null) importModelButton.setEnabled(!importing);
     }
 
     private void editCloudKey() {

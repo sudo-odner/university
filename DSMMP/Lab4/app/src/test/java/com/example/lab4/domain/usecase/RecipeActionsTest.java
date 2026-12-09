@@ -25,9 +25,13 @@ public class RecipeActionsTest {
     }
     static class Calendar implements CalendarRepository {
         Long deleted;
+        boolean oldEventIsReadOnly;
         @Override public String findConflict(long starts, Long excluded) { return null; }
         @Override public long schedule(String title, long starts, boolean weekly) { return 9L; }
-        @Override public void delete(long id) { deleted = id; }
+        @Override public void delete(long id) {
+            if (id == 7L && oldEventIsReadOnly) throw new SecurityException("Read-only event");
+            deleted = id;
+        }
     }
     @Test public void deletingRecipeCleansCalendarAndPhoto() throws Exception {
         Recipes recipes = new Recipes(); Photos photos = new Photos(); Calendar calendar = new Calendar();
@@ -39,5 +43,17 @@ public class RecipeActionsTest {
         new RecipeActions(recipes, new Photos(), calendar).schedule(1, 123L, true);
         assertEquals(Long.valueOf(9), recipes.item.calendarEventId);
         assertEquals(Long.valueOf(7), calendar.deleted);
+    }
+    @Test public void failedRescheduleRestoresTheOldLink() throws Exception {
+        Recipes recipes = new Recipes();
+        Calendar calendar = new Calendar();
+        calendar.oldEventIsReadOnly = true;
+        try {
+            new RecipeActions(recipes, new Photos(), calendar).schedule(1, 123L, false);
+            fail("Expected the calendar deletion to fail");
+        } catch (SecurityException expected) {
+            assertEquals(Long.valueOf(7), recipes.item.calendarEventId);
+            assertEquals(Long.valueOf(9), calendar.deleted);
+        }
     }
 }

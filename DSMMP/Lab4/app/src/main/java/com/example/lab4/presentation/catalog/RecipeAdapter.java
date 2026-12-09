@@ -38,7 +38,8 @@ public class RecipeAdapter extends ListAdapter<Recipe, RecipeAdapter.Holder> {
     }
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         android.content.Context c = parent.getContext();
-        MaterialCardView card = new MaterialCardView(c); card.setRadius(Ui.dp(c, 20)); card.setCardElevation(Ui.dp(c, 2));
+        MaterialCardView card = new MaterialCardView(c); card.setRadius(Ui.dp(c, 20)); card.setCardElevation(0);
+        card.setStrokeWidth(Ui.dp(c, 1)); card.setStrokeColor(Ui.SAND);
         card.setCardBackgroundColor(0xffffffff); card.setClickable(true); card.setFocusable(true);
         LinearLayout row = new LinearLayout(c); row.setOrientation(viewType == 1 ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(Ui.dp(c, 9), Ui.dp(c, 9), Ui.dp(c, 9), Ui.dp(c, 9));
@@ -47,7 +48,8 @@ public class RecipeAdapter extends ListAdapter<Recipe, RecipeAdapter.Holder> {
         row.addView(photo, new LinearLayout.LayoutParams(viewType == 1 ? -1 : Ui.dp(c, 112), viewType == 1 ? Ui.dp(c, 130) : Ui.dp(c, 112)));
         LinearLayout labels = new LinearLayout(c); labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(Ui.dp(c, viewType == 1 ? 5 : 16), Ui.dp(c, viewType == 1 ? 10 : 0), 0, 0);
-        TextView category = Ui.muted(c, "", 12); category.setLetterSpacing(.1f); labels.addView(category);
+        TextView category = Ui.muted(c, "", 12); category.setMaxLines(1);
+        category.setEllipsize(android.text.TextUtils.TruncateAt.END); labels.addView(category);
         Ui.space(labels, 5); TextView title = Ui.text(c, "", viewType == 1 ? 16 : 19, true);
         title.setMaxLines(2); title.setEllipsize(android.text.TextUtils.TruncateAt.END); labels.addView(title);
         Ui.space(labels, 8); TextView time = Ui.muted(c, "", 14); labels.addView(time);
@@ -57,7 +59,7 @@ public class RecipeAdapter extends ListAdapter<Recipe, RecipeAdapter.Holder> {
         card.setLayoutParams(params); return new Holder(card, photo, title, category, time);
     }
     @Override public void onBindViewHolder(@NonNull Holder h, int position) {
-        Recipe r = getItem(position); h.title.setText(r.title); h.category.setText(r.category.toUpperCase(java.util.Locale.ROOT));
+        Recipe r = getItem(position); h.title.setText(r.title); h.category.setText(r.category);
         h.time.setText("◷  " + r.minutes + " мин");
         Glide.with(h.photo).load(new File(r.imagePath)).override(300, 300).centerCrop()
                 .placeholder(android.R.drawable.ic_menu_gallery).error(android.R.drawable.ic_menu_report_image).into(h.photo);

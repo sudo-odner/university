@@ -9,8 +9,25 @@ val local = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+val gemmaModel = providers.gradleProperty("gemmaModel").orNull?.let { rootProject.file(it) }
+val bundledGemmaAssets = layout.buildDirectory.dir("generated/gemma-assets")
+val prepareGemmaAssets = gemmaModel?.let { model ->
+    require(model.isFile && model.length() == 303_950_933L) {
+        "gemmaModel must point to the official gemma3-270m-it-q8.task (303950933 bytes)."
+    }
+    tasks.register<Sync>("prepareGemmaAssets") {
+        from(model) { rename { "gemma3-270m-it-q8.task" } }
+        from("src/gemmaNotice")
+        into(bundledGemmaAssets)
+    }
+}
+
 android {
     namespace = "com.example.lab7"
+    androidResources { noCompress.add("task") }
+    if (prepareGemmaAssets != null) {
+        sourceSets.named("main") { assets.directories.add(bundledGemmaAssets.get().asFile.path) }
+    }
     compileSdk {
         version = release(35)
     }
@@ -44,6 +61,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+if (prepareGemmaAssets != null) {
+    tasks.named("preBuild") { dependsOn(prepareGemmaAssets) }
 }
 
 dependencies {

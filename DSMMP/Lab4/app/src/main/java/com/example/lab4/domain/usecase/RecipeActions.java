@@ -32,20 +32,43 @@ public class RecipeActions {
         if (recipe == null) throw new IllegalArgumentException("Рецепт не найден");
         Long previousEventId = recipe.calendarEventId;
         long newEvent = calendar.schedule("Приготовить: " + recipe.title, startsAtMillis, weekly);
+        boolean saved = false;
         try {
             recipes.setCalendarEvent(id, newEvent);
-        } catch (Exception e) {
-            calendar.delete(newEvent);
-            throw e;
+            saved = true;
+            if (previousEventId != null) calendar.delete(previousEventId);
+        } catch (Exception error) {
+            if (saved) {
+                try {
+                    recipes.setCalendarEvent(id, previousEventId);
+                } catch (Exception rollbackError) {
+                    error.addSuppressed(rollbackError);
+                    throw error;
+                }
+            }
+            try {
+                calendar.delete(newEvent);
+            } catch (Exception cleanupError) {
+                error.addSuppressed(cleanupError);
+            }
+            throw error;
         }
-        if (previousEventId != null) calendar.delete(previousEventId);
     }
 
     public void delete(long id) throws Exception {
         Recipe recipe = recipes.get(id);
         if (recipe == null) return;
         if (recipe.calendarEventId != null) calendar.delete(recipe.calendarEventId);
-        recipes.delete(id);
+        deleteLocal(recipe);
+    }
+
+    public void deleteLocal(long id) {
+        Recipe recipe = recipes.get(id);
+        if (recipe != null) deleteLocal(recipe);
+    }
+
+    private void deleteLocal(Recipe recipe) {
+        recipes.delete(recipe.id);
         photos.delete(recipe.imagePath);
     }
 }

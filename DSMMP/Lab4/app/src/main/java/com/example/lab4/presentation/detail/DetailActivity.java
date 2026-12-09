@@ -10,6 +10,8 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
@@ -29,41 +31,97 @@ import java.util.Calendar;
 public class DetailActivity extends AppCompatActivity {
     private long id;
     private Recipe recipe;
-    private Button calendarButton;
+    private Button calendarButton, deleteButton;
+    private boolean busy, openCalendarOnLoad;
+    private ScrollView scroll;
+    private int scrollPosition;
     private ActivityResultLauncher<String[]> permissionRequest;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); id = getIntent().getLongExtra("id", -1);
+        scrollPosition = state == null ? 0 : state.getInt("scroll");
         permissionRequest = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
-            if (hasCalendarPermission()) pickDate();
+            if (hasCalendarPermission()) {
+                if (recipe == null) openCalendarOnLoad = true;
+                else pickDate();
+            }
             else Toast.makeText(this, "Доступ к календарю отклонён. Рецепт доступен без него.", Toast.LENGTH_LONG).show();
         });
     }
     @Override protected void onResume() {
         super.onResume();
+        loadRecipe();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("scroll", scroll == null ? scrollPosition : scroll.getScrollY());
+    }
+
+    private boolean visible() {
+        return !isDestroyed() && !isFinishing();
+    }
+
+    private void loadRecipe() {
+        if (busy) return;
         AppGraph.IO.execute(() -> {
-            Recipe result = AppGraph.actions(this).get(id);
-            runOnUiThread(() -> { if (result == null) { finish(); return; } recipe = result; showRecipe(); });
+            try {
+                Recipe result = AppGraph.actions(this).get(id);
+                runOnUiThread(() -> {
+                    if (!visible()) return;
+                    if (result == null) {
+                        finish();
+                        return;
+                    }
+                    recipe = result;
+                    showRecipe();
+                    if (openCalendarOnLoad) {
+                        openCalendarOnLoad = false;
+                        pickDate();
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!visible()) return;
+                    new AlertDialog.Builder(this).setMessage("Не удалось открыть рецепт")
+                            .setNegativeButton("Назад", (dialog, which) -> finish())
+                            .setPositiveButton("Повторить", (dialog, which) -> loadRecipe()).show();
+                });
+            }
         });
     }
+
     private void showRecipe() {
-        getWindow().setStatusBarColor(Ui.CREAM);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        ScrollView scroll = new ScrollView(this); LinearLayout root = Ui.column(this); scroll.addView(root);
+        int offset = scroll == null ? scrollPosition : scroll.getScrollY();
+        FrameLayout surface = new FrameLayout(this);
+        surface.setBackgroundColor(Ui.CREAM);
+        Ui.fitSystemBars(getWindow(), surface, false);
+        scroll = new ScrollView(this);
+        surface.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout root = Ui.column(this);
+        scroll.addView(root);
         com.google.android.material.button.MaterialButton back = Ui.backButton(this);
         root.addView(back, new LinearLayout.LayoutParams(-2, Ui.dp(this, 52))); back.setOnClickListener(v -> finish()); Ui.space(root, 18);
-        ImageView image = new ImageView(this); image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackground(Ui.rounded(this, Ui.SAND, 22)); image.setClipToOutline(true);
-        root.addView(image, new LinearLayout.LayoutParams(-1, Ui.dp(this, 270)));
-        Glide.with(this).load(new File(recipe.imagePath)).override(900, 900).centerCrop().into(image);
-        image.setContentDescription("Открыть фотографию блюда крупно");
-        image.setOnClickListener(v -> startActivity(new Intent(this, PhotoActivity.class).putExtra("path", recipe.imagePath)));
-        Ui.space(root, 9); android.widget.TextView enlarge = Ui.muted(this, "Нажмите на фото, чтобы увеличить", 13);
-        enlarge.setGravity(android.view.Gravity.CENTER); root.addView(enlarge);
-        Ui.space(root, 19); android.widget.TextView category = Ui.muted(this, recipe.category.toUpperCase(java.util.Locale.ROOT), 12);
-        category.setLetterSpacing(.12f); root.addView(category); Ui.space(root, 6);
-        root.addView(Ui.text(this, recipe.title, 30, true)); Ui.space(root, 13);
-        android.widget.TextView duration = Ui.text(this, "◷   " + recipe.minutes + " минут приготовления", 15, false);
-        duration.setTextColor(Ui.ACCENT); root.addView(duration);
+        TextView category = Ui.muted(this, recipe.category, 14);
+        category.setTextColor(Ui.ACCENT);
+        root.addView(category);
+        Ui.space(root, 4);
+        root.addView(Ui.heading(this, recipe.title, 34));
+        Ui.space(root, 6);
+        root.addView(Ui.muted(this, "◷  " + recipe.minutes + " мин", 15));
+        Ui.space(root, 14);
+        File photo = new File(recipe.imagePath);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(Ui.rounded(this, Ui.SAND, 22));
+        image.setClipToOutline(true);
+        root.addView(image, new LinearLayout.LayoutParams(-1, Ui.dp(this, 240)));
+        Glide.with(this).load(photo).override(900, 900).centerCrop()
+                .error(android.R.drawable.ic_menu_report_image).into(image);
+        image.setContentDescription("Увеличить фотографию блюда");
+        image.setOnClickListener(v -> {
+            if (photo.isFile()) startActivity(new Intent(this, PhotoActivity.class).putExtra("path", recipe.imagePath));
+            else Toast.makeText(this, "Фотография недоступна", Toast.LENGTH_LONG).show();
+        });
         Ui.space(root, 26);
         section(root, "Ингредиенты", recipe.ingredients);
         Ui.space(root, 16);
@@ -80,14 +138,15 @@ public class DetailActivity extends AppCompatActivity {
             if (hasCalendarPermission()) pickDate(); else permissionRequest.launch(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR});
         });
         Ui.space(root, 20);
-        com.google.android.material.button.MaterialButton delete = new com.google.android.material.button.MaterialButton(this);
-        delete.setText("Удалить рецепт"); delete.setAllCaps(false); delete.setTextColor(Ui.ACCENT);
-        delete.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.SAND));
-        delete.setCornerRadius(Ui.dp(this, 16)); root.addView(delete, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
-        delete.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Удалить рецепт?")
-                .setMessage("Фотография и связанное событие календаря тоже будут удалены.")
-                .setNegativeButton("Отмена", null).setPositiveButton("Удалить", (d, w) -> deleteRecipe()).show());
-        setContentView(scroll);
+        deleteButton = Ui.secondary(this, "Удалить рецепт");
+        root.addView(deleteButton, new LinearLayout.LayoutParams(-1, -2));
+        deleteButton.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Удалить рецепт?")
+                .setMessage(recipe.calendarEventId == null ? "Фотография тоже будет удалена."
+                        : "Фотография и связанное событие календаря тоже будут удалены.")
+                .setNegativeButton("Отмена", null).setPositiveButton("Удалить", (d, w) -> deleteRecipe(false)).show());
+        setContentView(surface);
+        ScrollView current = scroll;
+        current.post(() -> current.scrollTo(0, offset));
     }
     private void section(LinearLayout root, String heading, String body) {
         LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
@@ -102,45 +161,116 @@ public class DetailActivity extends AppCompatActivity {
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED;
     }
     private void pickDate() {
-        Calendar day = Calendar.getInstance();
-        new DatePickerDialog(this, (picker, year, month, date) -> {
-            day.set(year, month, date);
-            new TimePickerDialog(this, (timePicker, hour, minute) -> {
-                day.set(Calendar.HOUR_OF_DAY, hour); day.set(Calendar.MINUTE, minute); day.set(Calendar.SECOND, 0);
-                if (day.getTimeInMillis() <= System.currentTimeMillis()) {
-                    Toast.makeText(this, "Выберите будущую дату и время", Toast.LENGTH_LONG).show(); return;
-                }
-                CheckBox weekly = new CheckBox(this); weekly.setText("Повторять каждую неделю");
-                LinearLayout options = new LinearLayout(this); options.setOrientation(LinearLayout.VERTICAL);
-                options.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0); options.addView(weekly);
-                AppGraph.IO.execute(() -> {
+        if (recipe == null || busy) return;
+        Calendar suggested = Calendar.getInstance();
+        suggested.add(Calendar.HOUR_OF_DAY, 1);
+        DatePickerDialog dateDialog = new DatePickerDialog(this, (picker, year, month, date) ->
+                new TimePickerDialog(this, (timePicker, hour, minute) -> {
+                    Calendar chosen = Calendar.getInstance();
+                    chosen.clear();
+                    chosen.setLenient(false);
+                    chosen.set(year, month, date, hour, minute, 0);
                     try {
-                        String conflict = AppGraph.actions(this).findCalendarConflict(id, day.getTimeInMillis());
-                        runOnUiThread(() -> new AlertDialog.Builder(this).setTitle("План готовки")
-                                .setMessage("Приготовить: " + recipe.title + "\n" +
-                                        android.text.format.DateFormat.format("d MMMM yyyy, HH:mm", day) +
-                                        "\nНапоминание за 1 час." +
-                                        (conflict == null ? "" : "\n\nНа это время уже есть событие: «" + conflict + "»."))
-                                .setView(options).setNegativeButton("Отмена", null)
-                                .setPositiveButton("Сохранить", (dialog, which) -> schedule(day.getTimeInMillis(), weekly.isChecked())).show());
-                    } catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "Календарь: " + e.getMessage(), Toast.LENGTH_LONG).show()); }
-                });
-            }, day.get(Calendar.HOUR_OF_DAY), day.get(Calendar.MINUTE), true).show();
-        }, day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)).show();
+                        long time = chosen.getTimeInMillis();
+                        if (time <= System.currentTimeMillis()) {
+                            toast("Выберите будущее время");
+                            return;
+                        }
+                        checkCalendar(chosen, time);
+                    } catch (IllegalArgumentException error) {
+                        toast("В это время часы переводятся. Выберите другое время.");
+                    }
+                }, suggested.get(Calendar.HOUR_OF_DAY), suggested.get(Calendar.MINUTE), true).show(),
+                suggested.get(Calendar.YEAR), suggested.get(Calendar.MONTH), suggested.get(Calendar.DAY_OF_MONTH));
+        dateDialog.getDatePicker().setMinDate(System.currentTimeMillis());
+        dateDialog.show();
     }
-    private void schedule(long time, boolean weekly) {
-        calendarButton.setEnabled(false);
+
+    private void checkCalendar(Calendar chosen, long time) {
+        setBusy(true);
         AppGraph.IO.execute(() -> {
             try {
-                AppGraph.actions(this).schedule(id, time, weekly);
-                runOnUiThread(() -> { Toast.makeText(this, "Событие создано", Toast.LENGTH_SHORT).show(); onResume(); });
-            } catch (Exception e) { runOnUiThread(() -> { calendarButton.setEnabled(true); Toast.makeText(this, "Календарь: " + e.getMessage(), Toast.LENGTH_LONG).show(); }); }
+                String conflict = AppGraph.actions(this).findCalendarConflict(id, time);
+                runOnUiThread(() -> {
+                    if (!visible()) return;
+                    setBusy(false);
+                    CheckBox weekly = new CheckBox(this);
+                    weekly.setText("Повторять каждую неделю");
+                    LinearLayout options = new LinearLayout(this);
+                    options.setOrientation(LinearLayout.VERTICAL);
+                    options.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0);
+                    options.addView(weekly);
+                    new AlertDialog.Builder(this).setTitle("План готовки")
+                            .setMessage(recipe.title + "\n" + android.text.format.DateFormat.format("d MMMM yyyy, HH:mm", chosen)
+                                    + "\nНапоминание за 1 час."
+                                    + (conflict == null ? "" : "\n\nПересечение с событием «" + conflict + "»."))
+                            .setView(options).setNegativeButton("Отмена", null)
+                            .setPositiveButton(conflict == null ? "Запланировать" : "Всё равно запланировать",
+                                    (dialog, which) -> schedule(time, weekly.isChecked())).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> reportError("Календарь", error));
+            }
         });
     }
-    private void deleteRecipe() {
+
+    private void schedule(long time, boolean weekly) {
+        if (busy) return;
+        setBusy(true);
         AppGraph.IO.execute(() -> {
-            try { AppGraph.actions(this).delete(id); runOnUiThread(this::finish); }
-            catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "Не удалось удалить: " + e.getMessage(), Toast.LENGTH_LONG).show()); }
+            try {
+                if (time <= System.currentTimeMillis()) throw new IllegalArgumentException("Выберите будущее время");
+                AppGraph.actions(this).schedule(id, time, weekly);
+                runOnUiThread(() -> {
+                    if (!visible()) return;
+                    setBusy(false);
+                    toast("Готовка запланирована");
+                    loadRecipe();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> reportError("Календарь", error));
+            }
         });
+    }
+
+    private void deleteRecipe(boolean localOnly) {
+        if (busy) return;
+        if (!localOnly && recipe.calendarEventId != null && !hasCalendarPermission()) {
+            new AlertDialog.Builder(this).setTitle("Календарь недоступен")
+                    .setMessage("Для удаления события разрешите доступ к календарю в настройках. Можно удалить рецепт, сохранив событие.")
+                    .setNegativeButton("Отмена", null)
+                    .setNeutralButton("Настройки", (dialog, which) -> startActivity(new Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", getPackageName(), null))))
+                    .setPositiveButton("Удалить рецепт", (dialog, which) -> deleteRecipe(true)).show();
+            return;
+        }
+        setBusy(true);
+        AppGraph.IO.execute(() -> {
+            try {
+                if (localOnly) AppGraph.actions(this).deleteLocal(id);
+                else AppGraph.actions(this).delete(id);
+                runOnUiThread(this::finish);
+            } catch (Exception error) {
+                runOnUiThread(() -> reportError("Не удалось удалить рецепт", error));
+            }
+        });
+    }
+
+    private void setBusy(boolean value) {
+        busy = value;
+        calendarButton.setEnabled(!value);
+        deleteButton.setEnabled(!value);
+    }
+
+    private void reportError(String title, Exception error) {
+        if (!visible()) return;
+        setBusy(false);
+        new AlertDialog.Builder(this).setTitle(title).setMessage(error.getMessage())
+                .setPositiveButton("Закрыть", null).show();
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 }

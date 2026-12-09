@@ -15,7 +15,7 @@ import java.util.Locale;
 final class MonthYearField extends LinearLayout {
  private final TextView valueView; private String value;
  MonthYearField(Context context,String initial){
-  super(context);setOrientation(VERTICAL); value=initial==null?"":initial;
+  super(context);setOrientation(VERTICAL); value=initial != null && initial.matches("[0-9]{4}-[0-9]{2}") ? initial : "";
   TextView label=FinanceStyle.label(context,"Срок действия карты",14,FinanceStyle.INK,true);addView(label);FinanceStyle.addSpace(this,6);
   valueView=FinanceStyle.action(context,"",false,this::openPicker);valueView.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);valueView.setMinimumHeight(FinanceStyle.dp(context,52));addView(valueView);
   FinanceStyle.addSpace(this,5);TextView hint=FinanceStyle.label(context,"Необязательно · выберите месяц и год",12,FinanceStyle.MUTED,false);addView(hint);render();
@@ -33,6 +33,6 @@ final class MonthYearField extends LinearLayout {
   year.setMinValue(currentYear);year.setMaxValue(Math.max(currentYear+30,selectedYear));year.setWrapSelectorWheel(false);year.setValue(selectedYear);month.setValue(selectedMonth);
   pickers.addView(month,new LinearLayout.LayoutParams(0,-2,1));pickers.addView(year,new LinearLayout.LayoutParams(0,-2,1));
   AlertDialog dialog=new AlertDialog.Builder(getContext()).setTitle("Месяц и год окончания").setView(pickers).setNegativeButton("Отмена",null).setNeutralButton("Очистить",(d,w)->{value="";render();}).setPositiveButton("Выбрать",null).create();
-  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String selected=CardExpiry.format(year.getValue(),month.getValue());Calendar c=Calendar.getInstance();if(!CardExpiry.canSave(selected,"",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1)){android.widget.Toast.makeText(getContext(),"Выберите текущий или будущий месяц",android.widget.Toast.LENGTH_LONG).show();return;}value=selected;render();dialog.dismiss();}));dialog.show();
+  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{year.clearFocus();month.clearFocus();String selected=CardExpiry.format(year.getValue(),month.getValue());Calendar c=Calendar.getInstance();if(!CardExpiry.canSave(selected,"",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1)){android.widget.Toast.makeText(getContext(),"Выберите текущий или будущий месяц",android.widget.Toast.LENGTH_LONG).show();return;}value=selected;render();dialog.dismiss();}));dialog.show();
  }
 }

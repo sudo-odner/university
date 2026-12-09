@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.media.ExifInterface;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
@@ -33,5 +34,33 @@ public class PhotoStoreInstrumentedTest {
             bounds.inJustDecodeBounds = true; BitmapFactory.decodeFile(path, bounds);
             assertTrue(Math.max(bounds.outWidth, bounds.outHeight) <= 1024);
         } finally { store.delete(path); source.delete(); }
+    }
+
+    @Test public void keepsThinPhotosAndAppliesExifRotation() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        File source = File.createTempFile("panorama_", ".jpg", context.getCacheDir());
+        PhotoStore store = new PhotoStore(context);
+        String path = null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(1800, 1, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream stream = new FileOutputStream(source)) {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream));
+            } finally {
+                bitmap.recycle();
+            }
+            ExifInterface exif = new ExifInterface(source.getAbsolutePath());
+            exif.setAttribute(ExifInterface.TAG_ORIENTATION, String.valueOf(ExifInterface.ORIENTATION_ROTATE_90));
+            exif.saveAttributes();
+
+            path = store.importPhoto(Uri.fromFile(source));
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            assertEquals(1, bounds.outWidth);
+            assertEquals(1024, bounds.outHeight);
+        } finally {
+            store.delete(path);
+            source.delete();
+        }
     }
 }

@@ -10,7 +10,7 @@
         <activity android:name=".presentation.photo.PhotoActivity" android:exported="false" />
         <activity android:name=".presentation.editor.EditorActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <activity android:name=".presentation.detail.DetailActivity" android:exported="false" />
-        <activity android:name=".presentation.catalog.CatalogActivity" android:exported="true">
+        <activity android:name=".presentation.catalog.CatalogActivity" android:exported="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
     </application>
