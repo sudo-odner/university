@@ -1,0 +1,10 @@
+**
+!tooling/
+!tooling/Android/
+!tooling/Android/**
+!Lab[5-7]/
+!Lab[5-7]/**
+Lab*/docs/
+Lab*/bin/
+Lab*/obj/
+**/.DS_Store

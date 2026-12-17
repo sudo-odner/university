@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:models="clr-namespace:Lab6.Models"
+             xmlns:vm="clr-namespace:Lab6.ViewModels"
+             x:Class="Lab6.Pages.V08Page"
+             x:Name="ShopPage"
+             x:DataType="vm:V08ViewModel"
+             Title="Практическая работа № 6"
+             BackgroundColor="White" SafeAreaEdges="All">
+    <ContentPage.Resources>
+        <Style x:Key="Panel" TargetType="Border">
+            <Setter Property="Stroke" Value="#E2E8EB" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 12" />
+            <Setter Property="Padding" Value="12" />
+        </Style>
+        <Style x:Key="Tag" TargetType="Border">
+            <Setter Property="Stroke" Value="#CFD8DC" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 15" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,0,8,4" />
+        </Style>
+        <Style x:Key="Secondary" TargetType="Label">
+            <Setter Property="TextColor" Value="#455F70" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="Label">
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+    </ContentPage.Resources>
+
+    <ScrollView>
+        <Grid Padding="16" ColumnSpacing="14" RowSpacing="14" ColumnDefinitions="*"
+              RowDefinitions="Auto,Auto,Auto,Auto">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup Name="ScreenWidth">
+                    <VisualState Name="LandscapeTablet">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="1080" />
+                        </VisualState.StateTriggers>
+                        <VisualState.Setters>
+                            <Setter Property="ColumnDefinitions" Value="150,*,470" />
+                            <Setter TargetName="Header" Property="Grid.Column" Value="2" />
+                            <Setter TargetName="HeaderPhoto" Property="WidthRequest" Value="150" />
+                            <Setter TargetName="HeaderPhoto" Property="HeightRequest" Value="100" />
+                            <Setter TargetName="Tabs" Property="Grid.Row" Value="0" />
+                            <Setter TargetName="Tabs" Property="Grid.RowSpan" Value="2" />
+                            <Setter TargetName="Tab2" Property="Grid.Row" Value="1" />
+                            <Setter TargetName="Tab2" Property="Grid.Column" Value="0" />
+                            <Setter TargetName="Tab3" Property="Grid.Row" Value="2" />
+                            <Setter TargetName="Tab3" Property="Grid.Column" Value="0" />
+                            <Setter TargetName="Section" Property="Grid.Row" Value="0" />
+                            <Setter TargetName="Section" Property="Grid.RowSpan" Value="2" />
+                            <Setter TargetName="Section" Property="Grid.Column" Value="1" />
+                            <Setter TargetName="Order" Property="Grid.Row" Value="1" />
+                            <Setter TargetName="Order" Property="Grid.Column" Value="2" />
+                            <Setter TargetName="CatalogList" Property="HeightRequest" Value="248" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState Name="PortraitTablet">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="760" />
+                        </VisualState.StateTriggers>
+                        <VisualState.Setters>
+                            <Setter Property="ColumnDefinitions" Value="*,355" />
+                            <Setter TargetName="Header" Property="Grid.Column" Value="1" />
+                            <Setter TargetName="Tabs" Property="Grid.Row" Value="0" />
+                            <Setter TargetName="Section" Property="Grid.Row" Value="1" />
+                            <Setter TargetName="Order" Property="Grid.Row" Value="1" />
+                            <Setter TargetName="Order" Property="Grid.Column" Value="1" />
+                            <Setter TargetName="CatalogList" Property="HeightRequest" Value="320" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState Name="Phone">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="0" />
+                        </VisualState.StateTriggers>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+
+            <Border x:Name="Header" Style="{StaticResource Panel}" VerticalOptions="Start">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                    <AbsoluteLayout x:Name="HeaderPhoto" WidthRequest="108" HeightRequest="88" VerticalOptions="Center">
+                        <Image Source="v08_header.png" Aspect="AspectFill"
+                               AbsoluteLayout.LayoutBounds="0,0,1,1" AbsoluteLayout.LayoutFlags="All" />
+                        <Border BackgroundColor="#C62828" StrokeThickness="0" StrokeShape="RoundRectangle 8"
+                                AbsoluteLayout.LayoutBounds="1,0,40,26"
+                                AbsoluteLayout.LayoutFlags="PositionProportional">
+                            <Label Text="Хит" TextColor="White" FontAttributes="Bold"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                    </AbsoluteLayout>
+                    <VerticalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
+                        <Label Text="Цветочный магазин «Букет»" FontSize="20" FontAttributes="Bold" />
+                        <Label Text="ул. Розовая, 2 · доставка за 2 часа" Style="{StaticResource Secondary}" />
+                        <Label Text="★ 4,7" TextColor="#996300" FontSize="16" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+
+            <Border x:Name="Tabs" Grid.Row="1" Style="{StaticResource Panel}" Padding="8" VerticalOptions="Start">
+                <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto">
+                    <RadioButton x:Name="Tab1" Content="Главная" GroupName="Tabs" IsChecked="True" />
+                    <RadioButton x:Name="Tab2" Grid.Column="1" Content="Каталог" GroupName="Tabs" />
+                    <RadioButton x:Name="Tab3" Grid.Column="2" Content="Корзина" GroupName="Tabs" />
+                </Grid>
+            </Border>
+
+            <Grid x:Name="Section" Grid.Row="2" VerticalOptions="Start">
+                <VerticalStackLayout Spacing="10"
+                        IsVisible="{Binding Source={x:Reference Tab1}, Path=IsChecked, x:DataType=RadioButton}">
+                    <CarouselView ItemsSource="{Binding Featured}" IndicatorView="FeaturedIndicator"
+                                  HeightRequest="172" PeekAreaInsets="80">
+                        <CarouselView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Bouquet">
+                                <Border Style="{StaticResource Panel}" Padding="8" Margin="4,0">
+                                    <VerticalStackLayout Spacing="4">
+                                        <Image Source="{Binding Photo}" HeightRequest="100" Aspect="AspectFit" BackgroundColor="#FBE3EC" />
+                                        <Label Text="{Binding Name}" FontAttributes="Bold" />
+                                        <Label Text="{Binding Price, StringFormat='{0:F0} ₽'}"
+                                               Style="{StaticResource Secondary}" FontSize="13" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </CarouselView.ItemTemplate>
+                    </CarouselView>
+                    <IndicatorView x:Name="FeaturedIndicator" HorizontalOptions="Center"
+                                   IndicatorColor="#CFD8DC" SelectedIndicatorColor="#455F70" />
+                    <FlexLayout Wrap="Wrap">
+                        <Border Style="{StaticResource Tag}"><Label Text="#розы" /></Border>
+                        <Border Style="{StaticResource Tag}"><Label Text="#тюльпаны" /></Border>
+                        <Border Style="{StaticResource Tag}"><Label Text="#монобукет" /></Border>
+                        <Border Style="{StaticResource Tag}"><Label Text="#в коробке" /></Border>
+                    </FlexLayout>
+                    <FlexLayout Wrap="Wrap" AlignItems="Center">
+                        <Label FontSize="16" VerticalOptions="Center">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Бесплатная доставка от " />
+                                    <Span Text="3000 ₽" TextColor="#C62828" FontAttributes="Bold" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label Text="условия" TextColor="#1565C0" TextDecorations="Underline"
+                               Padding="8,6" FontSize="16">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding MoreCommand}" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </FlexLayout>
+                    <Label Text="{Binding MoreText}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="8"
+                        IsVisible="{Binding Source={x:Reference Tab2}, Path=IsChecked, x:DataType=RadioButton}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Label Text="Интервал доставки" VerticalOptions="Center" />
+                        <Picker Grid.Column="1" Title="Не выбрано" ItemsSource="{Binding PickerOptions}"
+                                SelectedItem="{Binding PickerChoice, Mode=TwoWay}" />
+                    </Grid>
+                    <SearchBar Placeholder="Поиск" Text="{Binding Query, Mode=TwoWay}"
+                               SearchCommand="{Binding SearchCommand}" />
+                    <CollectionView x:Name="CatalogList" HeightRequest="244" ItemsSource="{Binding Items}"
+                                    SelectionMode="Single" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                    EmptyView="Ничего не найдено">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Bouquet">
+                                <SwipeView x:Name="BouquetRow">
+                                    <SwipeView.RightItems>
+                                        <SwipeItems>
+                                            <SwipeItem Text="Убрать" BackgroundColor="#C62828"
+                                                       Command="{Binding Source={x:Reference ShopPage}, Path=BindingContext.RemoveCommand, x:DataType={x:Null}}"
+                                                       CommandParameter="{Binding Source={x:Reference BouquetRow}, Path=BindingContext, x:DataType=SwipeView}" />
+                                        </SwipeItems>
+                                    </SwipeView.RightItems>
+                                    <VisualStateManager.VisualStateGroups>
+                                        <VisualStateGroup Name="CommonStates">
+                                            <VisualState Name="Normal" />
+                                            <VisualState Name="Selected">
+                                                <VisualState.Setters>
+                                                    <Setter Property="BackgroundColor" Value="#E8F0F6" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateManager.VisualStateGroups>
+                                    <Grid Padding="4,6" ColumnDefinitions="56,*" ColumnSpacing="10">
+                                        <Image Source="{Binding Photo}" HeightRequest="44" Aspect="AspectFill" />
+                                        <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                            <Label Text="{Binding Name}" FontAttributes="Bold" />
+                                            <Label Text="{Binding Price, StringFormat='{0:F0} ₽'}"
+                                                   Style="{StaticResource Secondary}" FontSize="13" />
+                                            <Label Text="{Binding FlowerCount, StringFormat='Цветов: {0}'}"
+                                                   Style="{StaticResource Secondary}" FontSize="13" />
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                </SwipeView>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                    <Label Text="{Binding SelectedText}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="10"
+                        IsVisible="{Binding Source={x:Reference Tab3}, Path=IsChecked, x:DataType=RadioButton}">
+                    <Label Text="Собираем букеты в день заказа." FontSize="16" />
+                    <Label Text="ул. Розовая, 2 · доставка за 2 часа" Style="{StaticResource Secondary}" />
+                    <BoxView HeightRequest="1" Color="#CFD8DC" />
+                    <FlexLayout Wrap="Wrap" AlignItems="Center">
+                        <Label Text="Подписаться на новости" />
+                        <CheckBox IsChecked="{Binding Subscribed, Mode=TwoWay}"
+                                  SemanticProperties.Description="Подписка на новости" />
+                        <Label Text="{Binding NewsText}" Style="{StaticResource Secondary}" />
+                    </FlexLayout>
+                    <FlexLayout Wrap="Wrap" AlignItems="Center">
+                        <Label Text="Напомнить за, дней" Margin="0,0,8,0" />
+                        <Stepper Minimum="1" Maximum="7" Increment="1" Margin="0,0,8,0"
+                                 Value="{Binding RemindDays, Mode=TwoWay}" />
+                        <Label Text="{Binding RemindText}" Style="{StaticResource Secondary}" />
+                    </FlexLayout>
+                </VerticalStackLayout>
+            </Grid>
+
+            <Border x:Name="Order" Grid.Row="3" Style="{StaticResource Panel}" VerticalOptions="Start">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                      ColumnSpacing="10" RowSpacing="6">
+                    <Label Grid.ColumnSpan="2" Text="Заказ" FontSize="20" FontAttributes="Bold" Margin="0,0,0,6" />
+                    <Label Grid.Row="1" Text="Получатель" Style="{StaticResource FieldLabel}" />
+                    <Entry Grid.Row="1" Grid.Column="1" Placeholder="Имя получателя" MaxLength="40"
+                           Text="{Binding Name, Mode=TwoWay}" />
+                    <Label Grid.Row="2" Text="Дата доставки" Style="{StaticResource FieldLabel}" />
+                    <DatePicker Grid.Row="2" Grid.Column="1" Format="dd.MM.yyyy" HorizontalOptions="Start"
+                                MinimumDate="{Binding Today}" Date="{Binding FormDate, Mode=TwoWay}" />
+                    <Label Grid.Row="3" Text="Текст открытки" Style="{StaticResource FieldLabel}" />
+                    <Editor Grid.Row="3" Grid.Column="1" Placeholder="Необязательно" HeightRequest="56"
+                            Text="{Binding FormComment, Mode=TwoWay}" />
+                    <Label Grid.Row="4" Text="Анонимно" Style="{StaticResource FieldLabel}" />
+                    <Switch Grid.Row="4" Grid.Column="1" HorizontalOptions="Start"
+                            IsToggled="{Binding FormFlag, Mode=TwoWay}" />
+                    <Label Grid.Row="5" Text="Упаковка" Style="{StaticResource FieldLabel}" />
+                    <FlexLayout Grid.Row="5" Grid.Column="1" Wrap="Wrap"
+                                RadioButtonGroup.GroupName="FormOption"
+                                RadioButtonGroup.SelectedValue="{Binding FormOption, Mode=TwoWay}">
+                        <RadioButton Content="Крафт" Value="Крафт" />
+                        <RadioButton Content="Плёнка" Value="Плёнка" />
+                        <RadioButton Content="Коробка" Value="Коробка" />
+                    </FlexLayout>
+                    <Button Grid.Row="6" Grid.Column="1" Text="Заказать" HorizontalOptions="Start"
+                            Command="{Binding SubmitCommand}" CornerRadius="8">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup Name="CommonStates">
+                                <VisualState Name="Normal">
+                                    <VisualState.Setters>
+                                        <Setter Property="BackgroundColor" Value="#1565C0" />
+                                        <Setter Property="TextColor" Value="White" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Property="BackgroundColor" Value="#E1E5E8" />
+                                        <Setter Property="TextColor" Value="#54636B" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </Button>
+                    <Label Grid.Row="7" Grid.Column="1" Text="{Binding SentText}" Style="{StaticResource Secondary}" />
+                    <Label Grid.Row="8" Grid.ColumnSpan="2" Text="{Binding ResultText}" Style="{StaticResource Secondary}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </ScrollView>
+</ContentPage>

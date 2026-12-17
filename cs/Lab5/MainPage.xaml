@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Lab5.MainPage" SafeAreaEdges="All">
+    <ContentPage.Resources>
+        <Style x:Key="Panel" TargetType="Border">
+            <Setter Property="Stroke" Value="#E2E8EB" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 12" />
+            <Setter Property="Padding" Value="12" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource Panel}">
+            <Setter Property="Padding" Value="8" />
+        </Style>
+        <Style x:Key="Tag" TargetType="Border">
+            <Setter Property="Stroke" Value="#CFD8DC" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 15" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,0,10,4" />
+        </Style>
+        <Style x:Key="Secondary" TargetType="Label">
+            <Setter Property="TextColor" Value="#455F70" />
+        </Style>
+        <Style x:Key="FormLabel" TargetType="Label">
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+    </ContentPage.Resources>
+
+    <Grid Padding="16" ColumnDefinitions="150,*,470" ColumnSpacing="14">
+        <Border Grid.Column="0" Style="{StaticResource Panel}" VerticalOptions="Start">
+            <VerticalStackLayout Spacing="10">
+                <RadioButton Content="Главная" GroupName="Sections" Value="Home" IsChecked="True"
+                             HeightRequest="50" CheckedChanged="SectionChanged" />
+                <RadioButton Content="Каталог" GroupName="Sections" Value="Catalog"
+                             HeightRequest="50" CheckedChanged="SectionChanged" />
+                <RadioButton Content="Корзина" GroupName="Sections" Value="Cart"
+                             HeightRequest="50" CheckedChanged="SectionChanged" />
+            </VerticalStackLayout>
+        </Border>
+
+        <Grid Grid.Column="1">
+            <VerticalStackLayout x:Name="HomeSection" Spacing="12">
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                    <Border Style="{StaticResource Card}">
+                        <VerticalStackLayout Spacing="6">
+                            <Image Source="v08_card1.png" HeightRequest="100" Aspect="AspectFill" />
+                            <Label Text="Нежность" FontAttributes="Bold" />
+                            <Label Text="15 роз · 3200 ₽" Style="{StaticResource Secondary}" FontSize="13" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Card}">
+                        <VerticalStackLayout Spacing="6">
+                            <Image Source="v08_card2.png" HeightRequest="100" Aspect="AspectFill" />
+                            <Label Text="Весна" FontAttributes="Bold" />
+                            <Label Text="25 тюльпанов · 2800 ₽" Style="{StaticResource Secondary}" FontSize="13" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Card}">
+                        <VerticalStackLayout Spacing="6">
+                            <Image Source="v08_card3.png" HeightRequest="100" Aspect="AspectFill" />
+                            <Label Text="Поле" FontAttributes="Bold" />
+                            <Label Text="сборный · 2100 ₽" Style="{StaticResource Secondary}" FontSize="13" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+                <FlexLayout Wrap="Wrap">
+                    <Border Style="{StaticResource Tag}"><Label Text="#розы" /></Border>
+                    <Border Style="{StaticResource Tag}"><Label Text="#тюльпаны" /></Border>
+                    <Border Style="{StaticResource Tag}"><Label Text="#монобукет" /></Border>
+                    <Border Style="{StaticResource Tag}"><Label Text="#в коробке" /></Border>
+                </FlexLayout>
+                <Label FontSize="16">
+                    <Label.FormattedText>
+                        <FormattedString>
+                            <Span Text="Бесплатная доставка от " />
+                            <Span Text="3000 ₽" TextColor="#C62828" FontAttributes="Bold" />
+                            <Span Text="  условия" TextColor="#1565C0" TextDecorations="Underline">
+                                <Span.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="DeliveryTermsTapped" />
+                                </Span.GestureRecognizers>
+                            </Span>
+                        </FormattedString>
+                    </Label.FormattedText>
+                </Label>
+            </VerticalStackLayout>
+
+            <Grid x:Name="CatalogSection" IsVisible="False" RowDefinitions="Auto,Auto,235,Auto" RowSpacing="8"
+                  VerticalOptions="Start">
+                <Grid ColumnDefinitions="132,*" ColumnSpacing="10">
+                    <Label Text="Интервал доставки" VerticalOptions="Center" />
+                    <Picker Grid.Column="1" Title="Не выбрано" SelectedIndexChanged="DeliveryWindowChanged">
+                        <Picker.Items>
+                            <x:String>9–12</x:String>
+                            <x:String>12–15</x:String>
+                            <x:String>15–18</x:String>
+                            <x:String>18–21</x:String>
+                        </Picker.Items>
+                    </Picker>
+                </Grid>
+                <SearchBar Grid.Row="1" Placeholder="Поиск" SearchButtonPressed="SearchRequested" />
+                <CollectionView Grid.Row="2" x:Name="CatalogList" SelectionMode="Single"
+                                SelectionChanged="CatalogSelectionChanged">
+                    <CollectionView.ItemsSource>
+                        <x:Array Type="{x:Type x:String}">
+                            <x:String>Нежность, 15 роз – 3200 ₽</x:String>
+                            <x:String>Весна, 25 тюльпанов – 2800 ₽</x:String>
+                            <x:String>Поле – 2100 ₽</x:String>
+                            <x:String>Пионы, 9 шт. – 3900 ₽</x:String>
+                            <x:String>Хризантемы – 1700 ₽</x:String>
+                            <x:String>Монобукет гербер – 1500 ₽</x:String>
+                        </x:Array>
+                    </CollectionView.ItemsSource>
+                </CollectionView>
+                <VerticalStackLayout Grid.Row="3" Spacing="4">
+                    <Label x:Name="SelectionLabel" Text="Ничего не выбрано" Style="{StaticResource Secondary}" />
+                    <Label x:Name="DeliveryWindowLabel" IsVisible="False" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+            </Grid>
+
+            <VerticalStackLayout x:Name="CartSection" IsVisible="False" Spacing="10">
+                <Label Text="Собираем букеты в день заказа." FontSize="16" />
+                <Label Text="ул. Розовая, 2 · доставка за 2 часа" Style="{StaticResource Secondary}" />
+                <BoxView HeightRequest="1" Color="#CFD8DC" />
+                <HorizontalStackLayout Spacing="10">
+                    <Label Text="Подписаться на новости" VerticalOptions="Center" />
+                    <CheckBox CheckedChanged="SubscriptionChanged" />
+                    <Label x:Name="SubscriptionLabel" Text="Вы не подписаны" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+                <HorizontalStackLayout Spacing="10">
+                    <Label Text="Напомнить за, дней" WidthRequest="170" VerticalOptions="Center" />
+                    <Stepper Minimum="1" Maximum="7" Increment="1" Value="1" ValueChanged="ReminderChanged" />
+                    <Label x:Name="ReminderLabel" Text="Напомним за 1 дн. до визита" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </VerticalStackLayout>
+        </Grid>
+
+        <VerticalStackLayout Grid.Column="2" Spacing="16">
+            <Border Style="{StaticResource Panel}" Padding="12,15">
+                <Grid ColumnDefinitions="150,*" ColumnSpacing="16">
+                    <AbsoluteLayout WidthRequest="150" HeightRequest="100">
+                        <Image Source="v08_header.png" Aspect="Fill"
+                               AbsoluteLayout.LayoutBounds="0,0,1,1" AbsoluteLayout.LayoutFlags="All" />
+                        <Border BackgroundColor="#C62828" StrokeThickness="0" StrokeShape="RoundRectangle 8"
+                                AbsoluteLayout.LayoutBounds="1,0,41,26"
+                                AbsoluteLayout.LayoutFlags="PositionProportional">
+                            <Label Text="Хит" TextColor="White" FontAttributes="Bold"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                    </AbsoluteLayout>
+                    <VerticalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
+                        <Label Text="Цветочный магазин «Букет»" FontSize="20" FontAttributes="Bold" />
+                        <Label Text="ул. Розовая, 2 · доставка за 2 часа" Style="{StaticResource Secondary}" />
+                        <Label Text="★ 4,7" TextColor="#F9A825" FontSize="16" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource Panel}">
+                <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,44,44,56,40,82,44,Auto" ColumnSpacing="10" RowSpacing="6">
+                    <Label Grid.ColumnSpan="2" Text="Заказ" FontSize="20" FontAttributes="Bold" Margin="0,4,0,4" />
+                    <Label Grid.Row="1" Text="Получатель" Style="{StaticResource FormLabel}" />
+                    <Entry Grid.Row="1" Grid.Column="1" x:Name="Recipient" Placeholder="Имя получателя" MaxLength="40" />
+                    <Label Grid.Row="2" Text="Дата доставки" Style="{StaticResource FormLabel}" />
+                    <DatePicker Grid.Row="2" Grid.Column="1" x:Name="DeliveryDate" Format="dd.MM.yyyy" HorizontalOptions="Start" />
+                    <Label Grid.Row="3" Text="Текст открытки" Style="{StaticResource FormLabel}" />
+                    <Editor Grid.Row="3" Grid.Column="1" x:Name="CardMessage" Placeholder="Необязательно" HeightRequest="56" />
+                    <Label Grid.Row="4" Text="Анонимно" Style="{StaticResource FormLabel}" />
+                    <Switch Grid.Row="4" Grid.Column="1" x:Name="Anonymous" IsToggled="False" HorizontalOptions="Start" />
+                    <Label Grid.Row="5" Text="Упаковка" Style="{StaticResource FormLabel}" />
+                    <Grid Grid.Row="5" Grid.Column="1" RowDefinitions="*,*" ColumnDefinitions="Auto,Auto" ColumnSpacing="12">
+                        <RadioButton x:Name="Kraft" GroupName="Wrapping" Content="Крафт" IsChecked="True" />
+                        <RadioButton Grid.Column="1" x:Name="Film" GroupName="Wrapping" Content="Плёнка" />
+                        <RadioButton Grid.Row="1" GroupName="Wrapping" Content="Коробка" />
+                    </Grid>
+                    <Button Grid.Row="6" Grid.Column="1" Text="Заказать" BackgroundColor="#512BD4" TextColor="White"
+                            CornerRadius="8" HorizontalOptions="Start" Clicked="OrderClicked" />
+                    <Label Grid.Row="7" Grid.Column="1" x:Name="SentLabel" Text="Отправлено: 0" Style="{StaticResource Secondary}" />
+                </Grid>
+            </Border>
+        </VerticalStackLayout>
+    </Grid>
+</ContentPage>

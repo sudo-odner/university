@@ -1,0 +1,48 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS sdk
+
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 \
+    ANDROID_HOME=/opt/android-sdk \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_EnableHWIntrinsic=0 \
+    DOTNET_TieredCompilation=0
+
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-21-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+# Keep the managed toolchain on the conservative JIT path under x64 emulation.
+ENV DOTNET_ReadyToRun=0 \
+    DOTNET_EnableWriteXorExecute=0 \
+    DOTNET_JitMinOpts=1
+
+RUN dotnet workload install maui-android --skip-manifest-update
+ADD https://dl.google.com/android/repository/platform-36_r02.zip /tmp/platform.zip
+ADD https://dl.google.com/android/repository/build-tools_r36_linux.zip /tmp/build-tools.zip
+ADD https://dl.google.com/android/repository/platform-tools_r37.0.4-linux.zip /tmp/platform-tools.zip
+RUN mkdir -p /tmp/android-extract /opt/android-sdk/platforms /opt/android-sdk/build-tools \
+    && cd /tmp/android-extract \
+    && jar xf /tmp/platform.zip && mv android-* /opt/android-sdk/platforms/android-36 \
+    && jar xf /tmp/build-tools.zip && mv android-* /opt/android-sdk/build-tools/36.0.0 \
+    && jar xf /tmp/platform-tools.zip && mv platform-tools /opt/android-sdk/ \
+    && chmod +x /opt/android-sdk/build-tools/36.0.0/* /opt/android-sdk/platform-tools/* \
+    && rm -rf /tmp/android-extract /tmp/platform.zip /tmp/build-tools.zip /tmp/platform-tools.zip
+
+FROM sdk AS build
+ARG LAB
+ARG ANDROID_RID=android-arm64
+WORKDIR /src
+COPY tooling/Android/ tooling/Android/
+COPY Lab6/ Lab6/
+COPY Lab${LAB}/ Lab${LAB}/
+RUN --mount=type=cache,id=cs-maui-signing,target=/signing,sharing=locked \
+    --mount=type=cache,id=cs-maui-nuget,target=/root/.nuget/packages,sharing=locked \
+    if [ ! -f /signing/labs.keystore ]; then \
+        keytool -genkeypair -keystore /signing/labs.keystore -storepass android -keypass android \
+            -alias labs -dname "CN=CS Labs" -keyalg RSA -keysize 2048 -validity 10000; \
+    fi \
+    && dotnet publish Lab${LAB}/Lab${LAB}.csproj -f net10.0-android -c Release -r "$ANDROID_RID" -o /out \
+    -p:AndroidSdkDirectory=/opt/android-sdk -p:AndroidPackageFormats=apk -p:RunAOTCompilation=false \
+    -p:AndroidKeyStore=true -p:AndroidSigningKeyStore=/signing/labs.keystore \
+    -p:AndroidSigningKeyAlias=labs -p:AndroidSigningKeyPass=android -p:AndroidSigningStorePass=android \
+    && mkdir /apk && cp /out/*-Signed.apk /apk/Lab${LAB}.apk
+
+FROM scratch AS apk
+COPY --from=build /apk/ /

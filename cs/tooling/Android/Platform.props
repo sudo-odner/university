@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <AndroidManifest>../tooling/Android/AndroidManifest.xml</AndroidManifest>
+    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Platforms/Android/%(Filename)%(Extension)" />
+    <Using Include="$(RootNamespace)" />
+  </ItemGroup>
+</Project>
