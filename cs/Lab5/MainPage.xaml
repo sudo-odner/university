@@ -41,7 +41,7 @@
 
         <Grid Grid.Column="1">
             <VerticalStackLayout x:Name="HomeSection" Spacing="12">
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <FlexLayout ColumnDefinitions="*,*,*" ColumnSpacing="10">
                     <Border Style="{StaticResource Card}">
                         <VerticalStackLayout Spacing="6">
                             <Image Source="v08_card1.png" HeightRequest="100" Aspect="AspectFill" />
@@ -63,7 +63,7 @@
                             <Label Text="сборный · 2100 ₽" Style="{StaticResource Secondary}" FontSize="13" />
                         </VerticalStackLayout>
                     </Border>
-                </Grid>
+                </FlexLayout>
                 <FlexLayout Wrap="Wrap">
                     <Border Style="{StaticResource Tag}"><Label Text="#розы" /></Border>
                     <Border Style="{StaticResource Tag}"><Label Text="#тюльпаны" /></Border>
